@@ -51,6 +51,8 @@ function card(ctx, d, tab) {
   const el = h('div', { class: `card decision ${d.status}` });
 
   let typed = null;
+  // 대사 고쳐 쓰기 (사용자 11/30 D-967): 결정에 editable: true 이고 보기에 text(대사 원문)가 있으면, 고른 보기의 대사를 그 자리에서 고쳐 제출 → answer.texts {보기: 고친 글}
+  const edits = Object.assign({}, prev.texts || {});
   // 그림 위에 펜으로 표시 (사용자 11/23): 참고 그림·보기 그림마다 [✏️ 표시하기] → answer.images
   const marks = [];
   const pics = [...(d.images || []).map(x => typeof x === 'string' ? { file: x, name: '참고 그림' } : { file: x && x.file, name: (x && x.caption) || '참고 그림' }),
@@ -81,6 +83,14 @@ function card(ctx, d, tab) {
           h('span', { class: 'opt-title' }, d.multi || /^[A-Z]$/.test(o.key) ? `${o.key}. ` : `${o.key} `, o.label, o.recommended && h('span', { class: 'rec-badge' }, '⭐ 추천')),
           o.desc && h('span', { class: 'opt-desc', html: inline(o.desc) })));
     });
+    const editBoxes = d.editable ? d.options.filter(o => chosen.has(o.key) && typeof o.text === 'string').map(o => {
+      const ta = h('textarea', { rows: Math.min(18, Math.max(4, (edits[o.key] ?? o.text).split('\n').length + 1)), disabled: !editing, class: 'edit-text' });
+      ta.value = edits[o.key] ?? o.text;
+      ta.addEventListener('input', () => { edits[o.key] = ta.value; });
+      return h('label', { class: 'field', style: { marginTop: '10px' } },
+        h('span', { class: 'muted', style: { fontSize: '13px' } }, `✏️ ${o.key}. ${o.label} — 대사를 직접 고쳐서 제출할 수 있어요`), ta,
+        editing && edits[o.key] != null && edits[o.key] !== o.text && h('button', { class: 'btn small', style: { marginTop: '4px' }, onclick: e => { e.preventDefault(); delete edits[o.key]; draw(); } }, '원래 글로 되돌리기'));
+    }) : [];
     const comment = h('textarea', { rows: 3, placeholder: '내 의견 (선택) — 보기에 원하는 게 없거나, 덧붙이고 싶은 말을 적어 주세요', disabled: !editing });
     comment.value = typed ?? prev.comment ?? '';          // 보기를 눌러 다시 그려도 쓰던 의견이 지워지지 않게 (사용자 11/16)
     comment.addEventListener('input', () => { typed = comment.value; });
@@ -89,6 +99,11 @@ function card(ctx, d, tab) {
       try {
         const now = new Date().toISOString();
         const answer = { choice: d.multi ? [...chosen] : ([...chosen][0] || null), comment: comment.value.trim(), answeredAt: now };
+        if (d.editable) {
+          const texts = {};
+          for (const o of d.options) if (chosen.has(o.key) && typeof o.text === 'string' && edits[o.key] != null && edits[o.key] !== o.text) texts[o.key] = edits[o.key];
+          if (Object.keys(texts).length) answer.texts = texts;
+        }
         if (marks.length) { toast('표시한 그림을 올리는 중…'); answer.images = await uploadMarks(ctx.store, marks, d.id); marks.length = 0; }
         else if (Array.isArray(prev.images) && prev.images.length) answer.images = prev.images;
         await ctx.store.updateJSON(FILE, data => {
@@ -117,6 +132,7 @@ function card(ctx, d, tab) {
       imageStrip(ctx.store, d.images, d.title),
       d.link && h('a', { href: d.link, class: 'small-link' }, '관련 화면 열기 →'),
       h('div', { class: `opts ${d.options.some(o => o.image) ? 'with-img' : ''}` }, optEls),
+      ...editBoxes,
       !decided && pics.length > 0 && h('div', { class: 'row ann-open-row', style: { flexWrap: 'wrap', marginTop: '8px' } }, ...pics.map(p => h('button', { class: 'btn small', title: '그림 위에 빨간 펜·연필로 표시해서 의견과 함께 보내요', onclick: () => annotate(p) }, `✏️ ${p.name}에 표시하기`))),
       marksRow(marks, draw, editing),
       !editing && sentMarks(ctx, prev.images),
