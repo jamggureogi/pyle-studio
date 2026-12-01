@@ -72,8 +72,18 @@ function card(ctx, it, tab) {
       if (blob) { marks.push({ blob, src: path }); if (!editing) editing = true; draw(); }
     } catch (e) { toast(`그림을 열지 못했어요 (${e.message})`, true); }
   };
-  const extraBox = extra.length ? h('div', { class: 'review-img' }) : null;
-  for (const f of extra) ctx.store.blobUrl(f).then(u => extraBox.append(h('img', { src: u, style: { marginTop: '8px' }, onclick: () => zoom(u) }))).catch(() => {});
+  // 그림 여러 장은 위에서 아래로 한 장씩 모두 보이게 (사용자 RV-2011·2012 "한 장밖에 안 보인다") — 스타일을 직접 넣어 옛 CSS가 남은 휴대폰에서도 같게
+  const extraBox = extra.length ? h('div', { style: { display: 'block', marginTop: '8px' } }) : null;
+  const total = (it.file ? 1 : 0) + extra.length;
+  extra.forEach((f, i) => {
+    const n = (it.file ? 2 : 1) + i;
+    const slot = h('div', { style: { display: 'block', background: '#eee9de', borderRadius: '8px', margin: '0 0 10px', minHeight: '60px' } },
+      h('div', { class: 'muted', style: { fontSize: '12px', padding: '4px 8px' } }, `그림 ${n}/${total}`),
+      h('span', { class: 'muted', style: { fontSize: '12px', padding: '0 8px' } }, '불러오는 중…'));
+    extraBox.append(slot);
+    ctx.store.blobUrl(f).then(u => slot.replaceChild(h('img', { src: u, style: { width: '100%', display: 'block', borderRadius: '0 0 8px 8px', cursor: 'zoom-in' }, onclick: () => zoom(u) }), slot.lastChild))
+      .catch(e => { slot.lastChild.textContent = `그림을 불러오지 못했어요 (${f})`; });
+  });
   if (it.file) ctx.store.blobUrl(it.file).then(u => imgBox.replaceChildren(h('img', { src: u, onclick: () => zoom(u) }))).catch(() => imgBox.replaceChildren(h('span', { class: 'muted' }, `그림을 불러오지 못했어요 (${it.file})`)));
   let typed = null;          // 쓰던 의견 — 좋아요/고쳐 주세요를 눌러 다시 그려도 지워지지 않게 (사용자 11/16)
   const draw = () => {
