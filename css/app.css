@@ -385,7 +385,7 @@ textarea.editor{width:100%;min-height:65vh;font-family:ui-monospace,Menlo,Consol
 @media (max-width:900px){.compare-grid.three{grid-template-columns:1fr 1fr}}
 
 /* review room */
-.review-img{background:#eee9de;border-radius:8px;min-height:120px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.review-img{background:#eee9de;border-radius:8px;min-height:120px;display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:8px;overflow:hidden}
 .review-img img{width:100%;display:block;cursor:zoom-in}
 .review-card.leaving,.codex-card.leaving{transition:opacity .4s, transform .4s;opacity:0;transform:translateX(30px)}
 .zoom{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;z-index:500;cursor:zoom-out}
