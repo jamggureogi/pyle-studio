@@ -12,7 +12,7 @@ const FILE = 'data/codex_tasks.json';
 const STATUS = { 대기: 'warn', 작업중: 'info', 질문: 'danger', 완료: 'ok', 확인됨: '', '다시 요청': 'danger', 보류: '', 대체됨: '' };
 const WORKERS = ['코덱스1', '코덱스2'];
 const workerOf = t => t.worker || '코덱스1';
-const askFor = w => `너는 ${w}야. 편집실 업데이트 확인하고 data/codex_tasks.json에서 worker가 "${w}"인 "대기"·"다시 요청" 작업을 AGENTS.md 규칙대로 처리해 줘. 시작·제출은 tools/codex_submit.py --worker ${w} 로.`;
+const askFor = w => `너는 ${w}야. 편집실 업데이트 확인하고 data/codex_tasks.json에서 worker가 "${w}"인 "대기"·"다시 요청" 작업을 AGENTS.md 규칙대로 처리해 줘 (맨 위 "📢 Codex 필독"과 codex_submit.py list 맨 위 역할 안내가 우선). 시작·제출은 tools/codex_submit.py --worker ${w} 로.`;
 
 async function copy(text, what = '복사했어요.') {
   try { await navigator.clipboard.writeText(text); toast(what); } catch { toast('복사하지 못했어요. 직접 선택해서 복사해 주세요.', true); }
