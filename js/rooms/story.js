@@ -53,7 +53,10 @@ async function portraitUrl(speaker, emotion) {
 function markDirty(sceneId) { S.dirty.add(sceneId); updateSaveBar(); }
 
 let saveBar;
+// 화면에 실제로 붙어 있는 저장 막대를 씀 (사용자 12/3 "다른 장면으로 넘어갔다 와야 저장 버튼이 활성화" — 그리기가 겹치면 변수가 화면에 없는 옛 막대를 가리켰음)
+const liveBar = () => (saveBar && saveBar.isConnected ? saveBar : document.querySelector('.savebar')) || saveBar;
 function updateSaveBar() {
+  saveBar = liveBar();
   if (!saveBar) return;
   const n = S.dirty.size + (S.flowDirty ? 1 : 0);
   saveBar.querySelector('.msg').textContent = n ? `저장 안 한 변경 ${n}건` : '모두 저장됨';
@@ -65,6 +68,7 @@ let saving = false;
 async function save(ctx) {
   if (saving) return;
   saving = true;
+  saveBar = liveBar();
   const btn = saveBar.querySelector('button.save');
   btn.disabled = true;
   // 저장 중임을 보이게 (사용자 req_mwqg5ry0bfvh "지웠는데 저장 입력이 안 됨" — 다른 팀이 같은 파일을 막 고쳤으면 몇 번 다시 시도하느라 시간이 걸림)
@@ -126,7 +130,12 @@ export async function render(ctx, rest) {
     h('button', { class: 'btn small', onclick: async () => { if (!isDirty() || await confirmBox('저장 안 한 변경을 버리고 최신 내용을 불러올까요?', '불러오기')) { await load(ctx); window.dispatchEvent(new HashChangeEvent('hashchange')); } } }, '최신 불러오기'),
     h('button', { class: 'btn small primary save', onclick: () => save(ctx) }, '저장'));
   updateSaveBar();
-  page.append(saveBar, h('div', { class: 'story' }, flowTree(ctx, sel), sceneEditor(ctx, sel)));
+  const editor = sceneEditor(ctx, sel);
+  // 대사 칸에서 무엇이든 하나 바뀌면 바로 저장 버튼이 켜지게 (사용자 12/3 "대사 하나만 바껴도 저장 버튼이 활성화") — 칸마다 붙은 처리와 별도로 한 번 더
+  const anyEdit = e => { if (sel && S.story.scenes[sel] && !e.target.closest('.search')) markDirty(sel); };
+  editor.addEventListener('input', anyEdit);
+  editor.addEventListener('change', anyEdit);
+  page.append(saveBar, h('div', { class: 'story' }, flowTree(ctx, sel), editor));
   return page;
 }
 
