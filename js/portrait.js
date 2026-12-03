@@ -46,6 +46,56 @@ export function applyDialogue(cfg = {}) {
   return d;
 }
 
+// 대사 선택지 창 (data/ui.json → choice; 게임 story_player.gd 의 CHOICE_DEFAULT 와 같은 값·같은 계산).
+//   side 'right' | 'center' | 'left' · right 옆 여백(화면 너비 비율) · bottom 묶음 아래 끝(화면 아래에서 잰 높이 비율)
+//   width 버튼 너비(화면 너비 비율) · buttonHeight / gap / fontSize / padX 는 1280×720 화면의 px
+export const DEFAULT_CHOICE = {
+  side: 'right', right: 0.03, bottom: 0.405, width: 0.40, buttonHeight: 72, gap: 12, fontSize: 22, padX: 46, numbers: false,
+  fill: '#141b2ee8', line: '#c9a45c', lineWidth: 2, radius: 10, fillOn: '#2c3352f2', lineOn: '#f2d27a', lineWidthOn: 3, color: '#f4efe2', colorOn: '#fff3c8',
+};
+export let CHOICE = structuredClone(DEFAULT_CHOICE);
+export function applyChoice(cfg = {}) {
+  CHOICE = { ...structuredClone(DEFAULT_CHOICE), ...(cfg || {}) };
+  return CHOICE;
+}
+
+// 선택지 창 요소: texts = 보기 글 목록, sel = 고른 보기, onPick(i) = 눌렀을 때
+export function choiceOverlay(texts, sel = 0, onPick = null) {
+  const el = document.createElement('div');
+  el.className = 'pv-choice';
+  texts.forEach((t, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `pv-opt${i === sel ? ' on' : ''}`;
+    b.dataset.i = i;
+    b.textContent = (CHOICE.numbers ? `${i + 1}. ` : '') + (t || '(빈 보기)');
+    if (onPick) b.addEventListener('click', e => { e.stopPropagation(); onPick(i); });
+    el.append(b);
+  });
+  return el;
+}
+
+// 게임과 같은 자리·크기로 선택지 창을 놓는다 (stage = 16:9 미리보기 무대)
+export function layoutChoice(stage) {
+  const el = stage?.querySelector(':scope > .pv-choice');
+  if (!el) return;
+  const W = stage.clientWidth, H = stage.clientHeight, k = W / 1280, c = CHOICE;
+  const w = c.width * W;
+  const x = c.side === 'center' ? (W - w) / 2 : c.side === 'left' ? c.right * W : (1 - c.right) * W - w;
+  Object.assign(el.style, { left: `${x}px`, width: `${w}px`, bottom: `${c.bottom * H}px`, gap: `${c.gap * k}px` });
+  for (const b of el.querySelectorAll('.pv-opt')) {
+    const on = b.classList.contains('on');
+    Object.assign(b.style, {
+      minHeight: `${c.buttonHeight * k}px`, fontSize: `${(c.fontSize * k).toFixed(1)}px`, paddingLeft: `${c.padX * k}px`, paddingRight: `${18 * k}px`,
+      background: on ? c.fillOn : c.fill, color: on ? c.colorOn : c.color, borderRadius: `${c.radius * k}px`,
+      border: `${Math.max(1, (on ? c.lineWidthOn : c.lineWidth) * k)}px solid ${on ? c.lineOn : c.line}`,
+    });
+    b.style.setProperty('--mark', c.lineOn);
+    b.style.setProperty('--mark-x', `${(c.padX - 24) * k}px`);
+    b.style.setProperty('--mark-s', `${9 * k}px`);
+  }
+}
+
 const loaded = new WeakMap();
 let FRAME = null; // { url, margin } — the game's dialogue frame picture (data/ui.json → dialogueFrame)
 // Reads data/ui.json once per store and applies its dialogue settings.
@@ -53,6 +103,7 @@ export async function loadDialogueLayout(store) {
   if (!loaded.has(store)) loaded.set(store, store.getJSON('data/ui.json', {}).then(async r => {
     const ui = r.data || {};
     const d = applyDialogue(ui.dialogue || {});
+    applyChoice(ui.choice || {});
     FRAME = null;
     const fr = ui.dialogueFrame;
     if (fr?.file) { try { FRAME = { url: await store.blobUrl(fr.file), margin: fr.margin || [60, 56, 60, 56] }; } catch { FRAME = null; } }
@@ -65,6 +116,7 @@ export function forgetDialogueLayout(store) { loaded.delete(store); }
 // Box size/position and name/text style on a .pv-stage (with or without a portrait).
 // pad: { left, right } css px from the box edges to the text (given by the portrait layer).
 export function layoutStage(stage, pad = null) {
+  layoutChoice(stage);
   const box = stage?.querySelector('.pv-box');
   if (!box) return;
   const W = stage.clientWidth, H = stage.clientHeight, k = W / 1280, d = DIALOGUE;

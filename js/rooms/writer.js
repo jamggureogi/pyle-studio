@@ -34,6 +34,7 @@ function speakerName(chars, p, id) {
 function stepView(chars, p, st) {
   if (st.kind === 'line') return h('div', { class: 'wp-line' }, h('b', {}, speakerName(chars, p, st.speaker)), st.emotion && h('span', { class: 'muted' }, ` (${chars.emotions?.[st.emotion] || st.emotion})`), ': ', st.text);
   if (st.kind === 'direction') return h('div', { class: 'wp-dir' }, st.text);
+  if (st.kind === 'choice') return h('div', { class: 'wp-dir' }, '💬 선택지', (st.options || []).map((o, k) => h('div', { style: { marginLeft: '12px' } }, h('b', {}, `${k + 1}. ${speakerName(chars, p, st.speaker)}: ${o.text || ''}`), (o.steps || []).map(x => h('div', { style: { marginLeft: '14px' } }, stepView(chars, p, x))))));
   if (st.kind === 'cmd') return h('div', { class: 'wp-cmd' }, `🎬 ${CMD[st.op] || st.op}`, st.args && Object.keys(st.args).length ? ` ${JSON.stringify(st.args)}` : '');
   return h('div', { class: 'muted' }, JSON.stringify(st));
 }

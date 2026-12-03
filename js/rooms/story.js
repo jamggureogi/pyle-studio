@@ -3,7 +3,7 @@ import { h, toast, loading, errorBox, confirmBox, modal, closeModal, hoverZoom, 
 import { requestPanel, newId } from './requests.js';
 import { makeDraggable, moveInArray } from '../drag.js';
 import { loadRegistry, updateRegistry, viewImage } from '../assets.js';
-import { portraitLayer, loadDialogueLayout, layoutStage } from '../portrait.js';
+import { portraitLayer, loadDialogueLayout, layoutStage, choiceOverlay } from '../portrait.js';
 
 // 장(파일) 선택: 프롤로그 + 작가 제안에서 편입된 장들 (data/story/*.json)
 let FILE = localStorage.getItem('pyle.storyFile') || 'data/story/prologue.json';
@@ -168,7 +168,7 @@ function flowTree(ctx, sel) {
     const match = id => {
       const s = S.story.scenes[id];
       if (!term || !s) return true;
-      return (s.title || '').includes(term) || s.steps.some(st => (st.text || '').includes(term) || (st.name || '').includes(term));
+      return (s.title || '').includes(term) || flatSteps(s.steps).some(st => (st.text || '').includes(term) || (st.name || '').includes(term));
     };
     list.replaceChildren(...S.story.flow.map((f, i) => {
       if (f.kind === 'scene') {
@@ -383,7 +383,7 @@ function stepRow(ctx, s, steps, st, i, redraw, change) {
   const tools = h('div', { class: 'step-tools' },
     h('button', { title: '위로', onclick: () => { if (i > 0) { [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; change(); redraw(); } } }, '↑'),
     h('button', { title: '아래로', onclick: () => { if (i < steps.length - 1) { [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; change(); redraw(); } } }, '↓'),
-    h('button', { title: '복제', onclick: () => { steps.splice(i + 1, 0, { ...structuredClone(st), id: uid('L') }); change(); redraw(); } }, '⧉'),
+    h('button', { title: '복제', onclick: () => { steps.splice(i + 1, 0, reId(st)); change(); redraw(); } }, '⧉'),
     h('button', { title: '아래에 대사 추가', onclick: () => { steps.splice(i + 1, 0, newLine(st.kind === 'line' ? st.speaker : firstSpeaker())); change(); redraw(); } }, '+'),
     h('button', { title: '삭제', class: 'del', onclick: () => { steps.splice(i, 1); change(); redraw(); } }, '✕'));
 
@@ -413,6 +413,8 @@ function stepRow(ctx, s, steps, st, i, redraw, change) {
       h('div', { class: 'line-main' },
         h('div', { class: 'row line-head' }, spk, emoSel, nameIn, camPicker(st, steps, change), h('span', { class: 'sid' }, st.id)),
         text));
+  } else if (st.kind === 'choice') {
+    body = choiceEditor(ctx, s, steps, st, i, redraw, change);
   } else if (st.kind === 'direction') {
     const text = h('textarea', { rows: 2, placeholder: '연출 설명 (화면 묘사, 움직임 등)' });
     text.value = st.text || '';
@@ -502,10 +504,127 @@ function panPicker(st, steps, change, rawInput) {
 
 function newLine(speaker = firstSpeaker()) { return { id: uid('L'), kind: 'line', speaker, emotion: 'normal', text: '' }; }
 
+// ---------- 대사 선택지 (kind "choice") ----------
+// { id, kind: 'choice', speaker, name?, options: [{ id, text, emotion, steps: [따라오는 대사…] }] }
+// 게임: 보기를 고르면 speaker 가 그 글을 말한 대사로 나오고(초상화·표정 그대로), 그 보기의 steps 가 이어진 뒤 다음 줄로 돌아옴.
+// 보기 안 steps 에는 대사·연출·명령(플래그 설정 등) 무엇이든 넣을 수 있다.
+const PLAYER_SPEAKER = () => (charOf('pyle') ? 'pyle' : firstSpeaker());
+function newOption(emotion = 'normal') { return { id: uid('L'), text: '', emotion, steps: [] }; }
+function newChoice() { return { id: uid('CH'), kind: 'choice', speaker: PLAYER_SPEAKER(), options: [newOption(), newOption()] }; }
+
+// 장면 줄 전부 (선택지 보기 글은 그 사람이 말한 대사처럼, 보기 안 대사까지)
+function flatSteps(steps, out = []) {
+  for (const st of steps || []) {
+    out.push(st);
+    if (st.kind === 'choice') for (const o of st.options || []) { out.push({ kind: 'line', speaker: st.speaker, text: o.text, name: o.name || st.name }); flatSteps(o.steps, out); }
+  }
+  return out;
+}
+
+// 복제·붙여넣기: 안쪽 보기·대사까지 새 id
+function reId(st) {
+  const c = structuredClone(st);
+  const walk = x => {
+    x.id = uid(x.kind === 'line' ? 'L' : x.kind === 'choice' ? 'CH' : x.kind === 'direction' ? 'D' : 'C');
+    if (x.kind === 'choice') for (const o of x.options || []) { o.id = uid('L'); (o.steps || []).forEach(walk); }
+  };
+  walk(c);
+  return c;
+}
+
+function choiceEditor(ctx, s, steps, st, i, redraw, change) {
+  st.options ||= [];
+  if (!st.speaker) st.speaker = PLAYER_SPEAKER();
+  const box = h('div', { class: 'choice-ed' });
+  const emoList = () => {
+    const avail = Object.keys(charOf(st.speaker)?.portraits || {});
+    return avail.length ? avail : ['normal'];
+  };
+  const draw = () => {
+    const spk = h('select', { title: '대답하는 사람 (보통 주인공)' }, speakers().map(sp => h('option', { value: sp.id, selected: sp.id === st.speaker }, sp.name)));
+    spk.onchange = () => { st.speaker = spk.value; change(); draw(); };
+    const defName = () => speakers().find(sp => sp.id === st.speaker)?.name || '';
+    const nameIn = h('input', { class: 'name-in', placeholder: `이름표: ${defName()}`, value: st.name || '', title: '고른 대답이 대화창에 나올 때의 이름. 비워 두면 기본 이름' });
+    nameIn.oninput = () => { if (nameIn.value) st.name = nameIn.value; else delete st.name; change(); };
+    const unpack = h('button', { class: 'btn small', title: '선택지를 풀어 보통 대사 줄로 되돌려요 (대답 줄들 → 따라오는 대사들 차례로)' }, '풀기');
+    unpack.onclick = async () => {
+      if (!await confirmBox('이 선택지를 풀어서 보통 대사 줄로 되돌릴까요? (보기 글은 대사 줄이 되고, 따라오는 대사는 그 뒤에 차례로 놓여요)', '풀기')) return;
+      const answers = st.options.map(o => ({ id: o.id || uid('L'), kind: 'line', speaker: st.speaker, emotion: o.emotion || 'normal', text: o.text || '', ...(o.name || st.name ? { name: o.name || st.name } : {}) }));
+      const follows = st.options.flatMap(o => o.steps || []);
+      steps.splice(steps.indexOf(st), 1, ...answers, ...follows);
+      change(); redraw();
+    };
+    const opts = st.options.map((o, k) => optionCard(o, k));
+    const addOpt = h('button', { class: 'btn small', onclick: () => { st.options.push(newOption(st.options.at(-1)?.emotion || 'normal')); change(); draw(); } }, '+ 보기 추가');
+    box.replaceChildren(
+      h('div', { class: 'row choice-head' }, h('span', { class: 'tag' }, '💬 선택지'), h('span', { class: 'muted', style: { fontSize: '12px' } }, '대답하는 사람'), spk, nameIn, unpack, h('span', { class: 'sid' }, st.id)),
+      h('p', { class: 'muted', style: { fontSize: '12px', margin: 0 } }, '플레이어가 아래 보기 중 하나를 골라요. 고른 보기는 이 사람이 말한 대사로 대화창에 나오고, 그 보기의 "따라오는 대사"가 이어진 뒤 이 칸 다음 줄로 돌아와요. 따라오는 대사에는 연출·명령(플래그 설정 등)도 넣을 수 있어요.'),
+      ...opts, h('div', { class: 'row' }, addOpt));
+  };
+  const optionCard = (o, k) => {
+    o.steps ||= [];
+    const pic = h('div', { class: 'pic' });
+    portraitUrl(st.speaker, o.emotion).then(u => pic.replaceChildren(u ? h('img', { src: u }) : h('span', {}, (speakers().find(sp => sp.id === st.speaker)?.name || '').slice(0, 2))));
+    const list = emoList();
+    if (!list.includes(o.emotion)) list.push(o.emotion || 'normal');
+    const emoSel = h('select', { title: '고른 대답이 나올 때의 표정' }, list.map(e => h('option', { value: e, selected: e === o.emotion }, emotionLabel(e))));
+    emoSel.onchange = () => { o.emotion = emoSel.value; change(); portraitUrl(st.speaker, o.emotion).then(u => pic.replaceChildren(u ? h('img', { src: u }) : '')); };
+    const text = h('textarea', { rows: 2, class: 'opt-text', placeholder: '보기 글 (고르면 이 사람이 이 말을 해요)' });
+    text.value = o.text || '';
+    text.oninput = () => { o.text = text.value; change(); };
+    const move = d => { const j = k + d; if (j < 0 || j >= st.options.length) return; [st.options[k], st.options[j]] = [st.options[j], st.options[k]]; change(); draw(); };
+    const del = async () => {
+      if (st.options.length <= 1) return toast('보기는 하나 이상 있어야 해요. 선택지 칸을 지우려면 오른쪽 ✕를 누르세요.', true);
+      if ((o.text || o.steps.length) && !await confirmBox(`보기 ${k + 1}${o.steps.length ? `와 따라오는 대사 ${o.steps.length}줄` : ''}을 지울까요?`, '지우기')) return;
+      st.options.splice(k, 1); change(); draw();
+    };
+    const follow = h('div', { class: 'steps' });
+    const redrawF = () => follow.replaceChildren(...stepList(ctx, s, o.steps, redrawF, change));
+    redrawF();
+    return h('div', { class: 'choice-opt', 'data-opt': k },
+      h('div', { class: 'opt-head' }, h('span', { class: 'opt-no' }, `보기 ${k + 1}`), pic, emoSel,
+        h('span', { class: 'spacer' }), h('span', { class: 'sid' }, o.id || ''),
+        h('span', { class: 'step-tools' },
+          h('button', { title: '보기 위로', onclick: () => move(-1) }, '↑'),
+          h('button', { title: '보기 아래로', onclick: () => move(1) }, '↓'),
+          h('button', { title: '보기 지우기', class: 'del', onclick: del }, '✕'))),
+      text,
+      h('div', { class: 'choice-follow' }, h('div', { class: 'muted' }, `이 보기를 고르면 따라오는 대사 (${o.steps.length}줄)`), follow, addButtons(o.steps, redrawF, change)));
+  };
+  draw();
+  return box;
+}
+
+// 체크한 대사 줄을 선택지 하나로: 맨 앞부터 같은 사람이 이어서 하는 줄 = 보기, 나머지 = 보기마다 차례로 같은 수만큼 따라오는 대사
+async function groupIntoChoice(steps, redraw, change) {
+  const sel = steps.filter(st => S.checked.has(st.id));
+  if (sel.length < 2 || sel.some(x => x.kind !== 'line')) return toast('선택지로 묶을 대사 줄(2줄 이상)의 체크박스를 먼저 고르세요. 대답 줄들을 앞에, 그 뒤에 따라오는 대사를 보기 차례대로 두고 고르면 짝지어 묶어요.', true);
+  const who = sel[0].speaker;
+  let n = 0;
+  while (n < sel.length && sel[n].speaker === who) n++;
+  if (n < 2) return toast(`맨 앞에 같은 사람(${speakerName(sel[0])})의 대답 줄이 2줄 이상 이어져야 해요.`, true);
+  const rest = sel.slice(n);
+  if (rest.length % n) return toast(`대답 ${n}줄 뒤에 따라오는 대사가 ${rest.length}줄이라 보기마다 똑같이 나눌 수 없어요. 따라오는 대사를 보기 수(${n})의 배수로 고르거나, 묶은 뒤 보기 안에서 고쳐 주세요.`, true);
+  const per = rest.length / n;
+  const msg = `${speakerName(sel[0])}의 대답 ${n}줄을 보기 ${n}개로 묶고` + (per ? `, 뒤의 대사 ${rest.length}줄을 보기마다 ${per}줄씩 차례로 붙여요 (보기 1 ← 첫 ${per}줄 …).` : '요. 따라오는 대사는 묶은 뒤 보기 안에 추가하세요.');
+  if (!await confirmBox(msg, '선택지로 묶기')) return;
+  const ch = {
+    id: uid('CH'), kind: 'choice', speaker: who,
+    options: sel.slice(0, n).map((a, k) => ({ id: a.id, text: a.text || '', emotion: a.emotion || 'normal', ...(a.name ? { name: a.name } : {}), ...(a.camOn ? { camOn: a.camOn } : {}), steps: rest.slice(k * per, (k + 1) * per) })),
+  };
+  const at = steps.indexOf(sel[0]);
+  for (const x of sel) steps.splice(steps.indexOf(x), 1);
+  steps.splice(at, 0, ch);
+  S.checked.clear();
+  change(); redraw();
+  toast(`선택지로 묶었어요 (보기 ${n}개). [저장]을 누르면 반영돼요.`);
+}
+
 function addButtons(steps, redraw, change) {
   const add = st => { steps.push(st); change(); redraw(); };
   return h('div', { class: 'row', style: { marginTop: '10px' } },
     h('button', { class: 'btn small', onclick: () => add(newLine(steps.filter(x => x.kind === 'line').at(-2)?.speaker || firstSpeaker())) }, '+ 대사'),
+    h('button', { class: 'btn small', title: '플레이어가 대답을 고르는 칸. 보기마다 따라오는 대사를 따로 적어요.', onclick: () => add(newChoice()) }, '+ 💬 선택지'),
     h('button', { class: 'btn small', onclick: () => add({ id: uid('D'), kind: 'direction', text: '' }) }, '+ 연출'),
     h('button', { class: 'btn small', onclick: () => add({ id: uid('C'), kind: 'cmd', op: 'set_flag', args: {} }) }, '+ 명령'),
     h('button', { class: 'btn small', title: '이벤트 일러스트를 띄워요. 추가한 뒤 어떤 그림인지 고르세요.', onclick: () => add({ id: uid('C'), kind: 'cmd', op: 'show_cg', args: { key: '', duration: 0.9 } }) }, '+ 🖼 일러스트'),
@@ -536,7 +655,7 @@ function clipboardTools(s, steps, redraw, change) {
     const items = JSON.parse(localStorage.getItem(CLIP) || '[]');
     if (!items.length) return toast('복사한 대사가 없어요.', true);
     const at = steps.findIndex(st => S.checked.has(st.id));
-    const copies = items.map(st => ({ ...st, id: uid(st.kind === 'line' ? 'L' : 'D') }));
+    const copies = items.map(st => reId(st));
     steps.splice(at >= 0 ? at + 1 : steps.length, 0, ...copies);
     S.checked.clear();
     change(); redraw();
@@ -545,7 +664,8 @@ function clipboardTools(s, steps, redraw, change) {
   return h('span', { class: 'row' },
     h('button', { class: 'btn small', onclick: copy }, '복사'),
     h('button', { class: 'btn small', onclick: cut }, '잘라내기'),
-    h('button', { class: 'btn small', onclick: paste, title: '체크한 대사 아래(없으면 맨 끝)에 붙여넣기' }, '붙여넣기'));
+    h('button', { class: 'btn small', onclick: paste, title: '체크한 대사 아래(없으면 맨 끝)에 붙여넣기' }, '붙여넣기'),
+    h('button', { class: 'btn small', onclick: () => groupIntoChoice(steps, redraw, change), title: '체크한 대사를 선택지 하나로 묶어요: 같은 사람이 하는 대답 줄들이 보기가 되고, 그 뒤에 체크한 대사가 보기마다 차례로 따라오는 대사가 돼요.' }, '💬 선택지로 묶기'));
 }
 
 function repeatEditor(ctx, s, change) {
@@ -762,16 +882,44 @@ async function swapIllustration(ctx, key, files, pick) {
 }
 
 // ---------- preview ----------
+const PV_OPS = ['show_cg', 'hide_cg', 'show_illustration', 'hide_illustration', 'fade_out', 'give_item', 'add_party', 'start_battle', 'flash', 'shake', 'title_motion'];
+const pvKeep = st => st.kind !== 'cmd' || PV_OPS.includes(st.op);
 async function preview(s) {
-  const steps = s.steps.filter(st => st.kind !== 'cmd' || ['show_cg', 'hide_cg', 'show_illustration', 'hide_illustration', 'fade_out', 'give_item', 'add_party', 'start_battle', 'flash', 'shake', 'title_motion'].includes(st.op));
+  const steps = s.steps.filter(pvKeep);
   if (!steps.length) return toast('미리볼 대사가 없어요.', true);
-  let i = 0, cg = null, missing = null;
+  let i = 0, cg = null, missing = null, lastLine = null, choosing = null;
+  const inserted = new Map();          // 선택지 → 고른 뒤 끼워 넣은 줄 수 (◀ 이전으로 돌아와 다시 고를 때 지움)
   const stage = h('div', { class: 'pv-stage' });
   const bg = h('div', { class: 'modal-bg pv', onclick: e => { if (e.target === bg) close(); } }, stage);
   const close = () => { bg.remove(); document.removeEventListener('keydown', key); };
-  const key = e => { if (e.key === 'Escape') close(); else if ([' ', 'Enter', 'ArrowRight'].includes(e.key)) { e.preventDefault(); next(); } else if (e.key === 'ArrowLeft') { i = Math.max(0, i - 2); next(); } };
+  const key = e => {
+    if (e.key === 'Escape') return close();
+    if (choosing) {
+      e.preventDefault();
+      const n = choosing.st.options.length;
+      if (e.key === 'ArrowUp') choosing.mark((choosing.sel + n - 1) % n);
+      else if (e.key === 'ArrowDown') choosing.mark((choosing.sel + 1) % n);
+      else if ([' ', 'Enter'].includes(e.key)) choosing.pick(choosing.sel);
+      else if (/^[1-9]$/.test(e.key) && Number(e.key) <= n) choosing.pick(Number(e.key) - 1);
+      else if (e.key === 'ArrowLeft') { choosing = null; i = Math.max(0, i - 2); next(); }
+      return;
+    }
+    if ([' ', 'Enter', 'ArrowRight'].includes(e.key)) { e.preventDefault(); next(); } else if (e.key === 'ArrowLeft') { i = Math.max(0, i - 2); next(); }
+  };
   document.addEventListener('keydown', key);
   document.body.append(bg);
+  const lineBox = async st => {
+    const url = await portraitUrl(st.speaker, st.emotion);
+    const layer = url ? portraitLayer(url, charOf(st.speaker), st.emotion) : null;
+    const box = h('div', { class: `pv-box ${url ? '' : 'noportrait'}` },
+      h('div', { class: 'pv-name' }, speakerName(st)),
+      h('div', { class: 'pv-text' }, st.text || '(빈 대사)'));
+    return { box, layer };
+  };
+  const bar = () => h('div', { class: 'pv-bar' }, h('span', {}, `${i} / ${steps.length}`), h('span', { class: 'spacer' }),
+    h('button', { class: 'btn small', onclick: e => { e.stopPropagation(); choosing = null; i = Math.max(0, i - 2); next(); } }, '◀ 이전'),
+    h('button', { class: 'btn small primary', onclick: e => { e.stopPropagation(); if (!choosing) next(); } }, '다음 ▶'),
+    h('button', { class: 'btn small', onclick: e => { e.stopPropagation(); close(); } }, '닫기'));
   const next = async () => {
     if (i >= steps.length) return close();
     const st = steps[i++];
@@ -786,26 +934,38 @@ async function preview(s) {
     const scene = h('div', { class: `pv-scene ${missing ? 'pv-missing' : ''}`, style: cg ? { backgroundImage: `url(${cg})` } : {} }, missing && `🖼 일러스트 준비 중: ${missing}`);
     if (st.kind === 'cmd' && st.op === 'flash') { stage.classList.remove('pv-flash'); void stage.offsetWidth; stage.classList.add('pv-flash'); }
     if (st.kind === 'cmd' && st.op === 'shake') { stage.classList.remove('pv-shake'); void stage.offsetWidth; stage.classList.add('pv-shake'); }
-    let box, layer = null;
-    if (st.kind === 'line') {
-      const url = await portraitUrl(st.speaker, st.emotion);
-      if (url) layer = portraitLayer(url, charOf(st.speaker), st.emotion);
-      box = h('div', { class: `pv-box ${url ? '' : 'noportrait'}` },
-        h('div', { class: 'pv-name' }, speakerName(st)),
-        h('div', { class: 'pv-text' }, st.text || '(빈 대사)'));
+    let box = null, layer = null, over = null;
+    if (st.kind === 'choice') {
+      // 게임처럼: 바로 앞 대사를 대화창에 둔 채 보기를 띄움. 누르거나 위아래+Enter, 숫자키로 고름
+      const at = i;
+      const opts = st.options || [];
+      if (lastLine) ({ box, layer } = await lineBox(lastLine));
+      const pick = k => {
+        const o = opts[k];
+        if (!o) return;
+        choosing = null;
+        steps.splice(at, inserted.get(st) || 0);
+        const add = [{ kind: 'line', speaker: st.speaker, emotion: o.emotion || 'normal', text: o.text, ...(o.name || st.name ? { name: o.name || st.name } : {}) }, ...(o.steps || []).filter(pvKeep)];
+        steps.splice(at, 0, ...add);
+        inserted.set(st, add.length);
+        next();
+      };
+      over = choiceOverlay(opts.map(o => o.text), 0, pick);
+      choosing = { st, sel: 0, pick, mark: k => { choosing.sel = k; over.querySelectorAll('.pv-opt').forEach((b, j) => b.classList.toggle('on', j === k)); layoutStage(stage); } };
+      over.querySelectorAll('.pv-opt').forEach((b, j) => b.addEventListener('mouseenter', () => choosing?.mark(j)));
+    } else if (st.kind === 'line') {
+      ({ box, layer } = await lineBox(st));
+      lastLine = st;
     } else if (st.kind === 'direction') {
       box = h('div', { class: 'pv-box dir' }, h('div', { class: 'pv-text' }, `[연출] ${st.text}`));
     } else {
       box = h('div', { class: 'pv-box dir' }, h('div', { class: 'pv-text' }, `[${OPS[st.op] || st.op}] ${Object.values(st.args || {}).join(' ')}`));
     }
+    if (st.kind !== 'choice') choosing = null;
     requestAnimationFrame(() => layoutStage(stage));
-    stage.replaceChildren(...[scene, box, layer].filter(Boolean),
-      h('div', { class: 'pv-bar' }, h('span', {}, `${i} / ${steps.length}`), h('span', { class: 'spacer' }),
-        h('button', { class: 'btn small', onclick: e => { e.stopPropagation(); i = Math.max(0, i - 2); next(); } }, '◀ 이전'),
-        h('button', { class: 'btn small primary', onclick: e => { e.stopPropagation(); next(); } }, '다음 ▶'),
-        h('button', { class: 'btn small', onclick: e => { e.stopPropagation(); close(); } }, '닫기')));
+    stage.replaceChildren(...[scene, box, layer, over].filter(Boolean), bar());
   };
-  stage.addEventListener('click', e => { if (!e.target.closest('button')) next(); });
+  stage.addEventListener('click', e => { if (!e.target.closest('button') && !choosing) next(); });
   next();
 }
 

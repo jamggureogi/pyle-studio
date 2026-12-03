@@ -1,7 +1,7 @@
 // UI room: lay out the game's screens by hand. Everything here is saved to data/ui.json
 // (and portrait positions to data/characters.json) and the game reads the same values.
 import { h, toast, fill } from '../ui.js';
-import { portraitLayer, frameFor, applyDialogue, DEFAULT_DIALOGUE, forgetDialogueLayout, loadDialogueLayout, layoutStage, portraitArea } from '../portrait.js';
+import { portraitLayer, frameFor, applyDialogue, DEFAULT_DIALOGUE, forgetDialogueLayout, loadDialogueLayout, layoutStage, portraitArea, applyChoice, DEFAULT_CHOICE, choiceOverlay } from '../portrait.js';
 
 const UI = 'data/ui.json';
 const CHARS = 'data/characters.json';
@@ -41,6 +41,7 @@ async function load(ctx) {
   forgetDialogueLayout(ctx.store);
   await loadDialogueLayout(ctx.store);   // also loads the game's dialogue frame picture
   U.dialogue = applyDialogue(U.ui.dialogue || {});
+  U.choice = applyChoice(U.ui.choice || {});
   U.hud = structuredClone({ ...DEFAULT_HUD, ...(U.ui.fieldHud || {}) });
   for (const k of Object.keys(DEFAULT_HUD)) U.hud[k] = { ...DEFAULT_HUD[k], ...(U.ui.fieldHud?.[k] || {}) };
   U.menus = {
@@ -62,7 +63,7 @@ async function saveUi(ctx, key, value, msg) {
   await ctx.store.updateJSON(UI, d => { d = d || {}; d[key] = value; return d; }, msg);
   U.ui[key] = value;
   forgetDialogueLayout(ctx.store);
-  if (key === 'dialogue') { await loadDialogueLayout(ctx.store); U.dialogue = applyDialogue(value); }
+  if (key === 'dialogue' || key === 'choice') { await loadDialogueLayout(ctx.store); U.dialogue = applyDialogue(U.ui.dialogue || {}); U.choice = applyChoice(U.ui.choice || {}); }
   toast('저장했어요. 편집실 미리보기와 다음 시험판에 그대로 반영돼요.');
 }
 
@@ -106,6 +107,8 @@ function dragOn(el, onMove, onEnd) {
 }
 
 const pct = v => `${Math.round(v * 100)}%`;
+// UI 룸 미리 보기용 보기 글 (게임 내용이 아닌 예시)
+const CHOICE_SAMPLE = ['첫 번째 대답', '두 번째 대답 (지금 고른 보기)', '대답이 길면 이렇게 버튼 안에서 두 줄로 넘어가요. 휴대폰에서도 잘 보이게', '네 번째 대답'];
 
 // ---------- 대화창 ----------
 //
@@ -222,6 +225,7 @@ function dialogueTab(ctx) {
     const hideP = !!(st.cgLook && bgFile && !d.overCg.portrait);   // 일러스트 위 모습 (D-079): 게임처럼 초상화 없이
     const box = h('div', { class: `pv-box ${c?.portraits?.[st.emo] && !hideP ? '' : 'noportrait'}` }, name, text);
     stage.replaceChildren(scene, box);
+    if (st.showChoice) stage.append(choiceOverlay(CHOICE_SAMPLE, 1));
     cgLook();
     const k = () => stage.clientWidth / REF_W;
     dragOn(name, (dx, dy) => { d.name.x += dx / k(); d.name.y += dy / k(); layoutStage(stage); });
@@ -381,6 +385,7 @@ function dialogueTab(ctx) {
         h('div', { class: 'row' },
           h('button', { class: 'btn small', onclick: () => { d.name.x = 0; d.name.y = 0; layoutStage(stage); } }, '이름 위치 처음대로'),
           h('button', { class: 'btn small', onclick: () => { d.text.x = 0; d.text.y = 0; layoutStage(stage); } }, '본문 위치 처음대로'))),
+      choiceCard(),
       h('div', { class: 'card' },
         h('h4', { style: { marginTop: 0 } }, '대화창 틀 · 초상화 기준 (모든 대화 공통)'),
         slider('창 높이', d.box.height, 0.18, 0.4, 0.005, v => { d.box.height = v; update(); }, pct),
@@ -392,6 +397,32 @@ function dialogueTab(ctx) {
         h('div', { class: 'row' },
           saveBtn(),
           h('button', { class: 'btn small', onclick: () => { Object.assign(d, structuredClone(DEFAULT_DIALOGUE)); update(); drawCtrl(); toast('처음 값으로 돌렸어요. 저장해야 반영돼요.'); } }, '처음 값으로'))));
+  }
+
+  // 선택지 창 (대사 선택지 — 게임 story_player.gd 가 data/ui.json → choice 를 읽음)
+  function choiceCard() {
+    const c = U.choice;
+    const re = () => { applyChoice(c); layoutStage(stage); };
+    const redrawStage = () => { applyChoice(c); drawStage(); };
+    const saveChoice = () => saveUi(ctx, 'choice', { ...structuredClone(c), right: r4(c.right), bottom: r4(c.bottom), width: r4(c.width) }, '선택지 창 배치 저장').then(() => { Object.assign(c, U.choice); U.choice = c; applyChoice(c); }).catch(e => toast(e.message, true));
+    return h('div', { class: 'card' },
+      h('h4', { style: { marginTop: 0 } }, '선택지 창 (플레이어가 대답을 고를 때)'),
+      h('p', { class: 'muted small' }, '스토리 룸의 💬 선택지 칸이 나올 때 대화창 위에 뜨는 보기 버튼이에요. 휴대폰 가로 화면에서 엄지로 누르기 쉽게 버튼 높이를 넉넉히 두세요. 아래 칸을 켜면 미리 보기에 보기 버튼이 보여요.'),
+      check('미리 보기에 선택지 보이기', !!st.showChoice, v => { st.showChoice = v; redrawStage(); }),
+      h('div', { class: 'row ui-pick' }, h('span', { class: 'fit-label' }, '자리'),
+        pick('오른쪽', c.side === 'right', () => { c.side = 'right'; redrawStage(); }),
+        pick('가운데', c.side === 'center', () => { c.side = 'center'; redrawStage(); }),
+        pick('왼쪽', c.side === 'left', () => { c.side = 'left'; redrawStage(); })),
+      c.side !== 'center' && slider('옆 여백', c.right, 0, 0.3, 0.002, v => { c.right = v; re(); }, pct),
+      slider('아래 끝 높이', c.bottom, 0.1, 0.9, 0.002, v => { c.bottom = v; re(); }, pct),
+      slider('버튼 너비', c.width, 0.2, 0.8, 0.002, v => { c.width = v; re(); }, pct),
+      slider('버튼 높이', c.buttonHeight, 40, 130, 1, v => { c.buttonHeight = v; re(); }, px),
+      slider('버튼 사이', c.gap, 0, 40, 1, v => { c.gap = v; re(); }, px),
+      slider('글자 크기', c.fontSize, 14, 34, 1, v => { c.fontSize = v; re(); }, px),
+      check('보기 앞에 번호 (1. 2. …)', !!c.numbers, v => { c.numbers = v; redrawStage(); }),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn small primary', onclick: saveChoice }, '선택지 창 저장'),
+        h('button', { class: 'btn small', onclick: () => { for (const k of Object.keys(c)) delete c[k]; Object.assign(c, structuredClone(DEFAULT_CHOICE)); redrawStage(); drawCtrl(); toast('처음 값으로 돌렸어요. 저장해야 반영돼요.'); } }, '처음 값으로')));
   }
 
   drawCtrl();
