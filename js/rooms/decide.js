@@ -55,7 +55,7 @@ function card(ctx, d, tab) {
   const edits = Object.assign({}, prev.texts || {});
   // 그림 위에 펜으로 표시 (사용자 11/23): 참고 그림·보기 그림마다 [✏️ 표시하기] → answer.images
   const marks = [];
-  const pics = [...(d.images || []).map(x => typeof x === 'string' ? { file: x, name: '참고 그림' } : { file: x && x.file, name: (x && x.caption) || '참고 그림' }),
+  const pics = [...(d.images || (d.image ? [d.image] : [])).map(x => typeof x === 'string' ? { file: x, name: '참고 그림' } : { file: x && x.file, name: (x && x.caption) || '참고 그림' }),
     ...d.options.filter(o => o.image).map(o => ({ file: o.image, name: `보기 ${o.key}` }))].filter(x => x.file);
   const annotate = async p => {
     try {
@@ -129,7 +129,7 @@ function card(ctx, d, tab) {
         d.createdBy === '감독' && h('span', { class: 'badge draft' }, '🔍 감독 제안'),
         decided ? h('span', { class: 'badge ok' }, '결정됨') : answered ? h('span', { class: 'badge info' }, '제출함 · 반영 대기') : h('span', { class: 'badge warn' }, '대기')),
       d.context && h('p', { class: 'ctx', html: inline(d.context) }),
-      imageStrip(ctx.store, d.images, d.title),
+      imageStrip(ctx.store, d.images || (d.image ? [d.image] : []), d.title),
       d.link && h('a', { href: d.link, class: 'small-link' }, '관련 화면 열기 →'),
       h('div', { class: `opts ${d.options.some(o => o.image) ? 'with-img' : ''}` }, optEls),
       ...editBoxes,
