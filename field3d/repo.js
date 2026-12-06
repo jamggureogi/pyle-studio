@@ -62,10 +62,12 @@
     pending.set(path,task);
     try{return await task;}finally{pending.delete(path);}
   }
-  async function many(paths){
+  async function many(paths,optional=false){
     const list=[...new Set(paths)];
     await Promise.all(Array.from({length:Math.min(4,list.length)},async()=>{
-      while(list.length) await load(list.shift());
+      while(list.length){
+        try{await load(list.shift());}catch(e){if(!optional||e.status!==404)throw e;}
+      }
     }));
   }
   function close(id){$(id).close();$("canvas").focus();}
@@ -120,6 +122,7 @@
     }catch(e){$("saveStatus").textContent=e.message;}finally{$("commit").disabled=false;}
   };
   window.fieldRepo={
+    revision:()=>revision,
     ready(cb){receive=cb;notice("");},
     fetchFiles(json){const id=++next;jobs.set(id,null);many(JSON.parse(json)).then(()=>jobs.set(id,""),e=>jobs.set(id,e.message));return id;},
     jobState(id){return jobs.get(id)===null?"pending":"done";},
@@ -133,7 +136,8 @@
       const bytes=await load(catalog)||await cache("readonly",revision+"/"+catalog);
       const items=JSON.parse(decoder.decode(bytes)).items;
       $("loginStatus").textContent="땅 무늬와 사물 견본을 준비하는 중…";
-      await many([...assetPaths,...items.map(i=>i.thumb)]);
+      await many(assetPaths);
+      await many(items.map(i=>i.thumb).filter(Boolean),true);
       await engine.startGame({onProgress:(done,total)=>notice(total?"편집실 "+Math.round(100*done/total)+"%":"편집실 실행 중…")});
       running=true;close("connect");
     }catch(e){$("loginStatus").textContent=e.message;notice("");}finally{b.disabled=false;}
