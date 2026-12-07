@@ -42,7 +42,7 @@
   const contents=(path,ref,raw=false)=>api("/contents/"+urlPath(path)+"?ref="+encodeURIComponent(ref),{},raw);
   function validPath(p){
     return typeof p==="string" && !p.split("/").some(s=>!s||s==="."||s==="..") &&
-      (p.startsWith("assets/")||p.startsWith("tools/field_editor3d/cards/")||p===catalog||/^data\/maps\/[\w-]+\.json$/.test(p));
+      (p.startsWith("tools/field_editor3d/houses/")||p.startsWith("assets/")||p.startsWith("tools/field_editor3d/cards/")||p===catalog||/^data\/maps\/[\w-]+\.json$/.test(p));
   }
   async function load(path) {
     if(!validPath(path))throw Error("허용되지 않은 자료 경로입니다.");
@@ -70,7 +70,7 @@
     await Promise.all(Array.from({length:Math.min(4,list.length)},async()=>{
       while(list.length){
         const path=list.shift();
-        try{await load(path);}catch(e){if(!optional||e.status!==404)throw Error(path+" · "+e.message);}
+        try{await load(path);}catch(e){if(!optional||e.status!==404){console.error("자료 읽기 실패",path);throw Error(path+" · "+e.message);}}
         progress(++done,total);
       }
     }));
