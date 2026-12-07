@@ -8,10 +8,11 @@
   const engine = new Engine({executable:"field", canvas:$("canvas"), canvasResizePolicy:2,
     focusCanvas:true, persistentPaths:["/userfs"], onExit:() => notice("편집실을 종료했습니다.")});
   let auth="", revision="", running=false, receive, pendingSave, next=0;
+  // Initialize WebAssembly while the user connects to the repository.
+  engine.init("field").catch(()=>{});
   const jobs=new Map(), resident=new Set(), pending=new Map();
   const urlPath = path => path.split("/").map(encodeURIComponent).join("/");
   const notice = msg => { $("status").textContent=msg; };
-  const assetPaths = ["CX-671/tex_grass","CX-955/dirt_path_v2","CX-987/tex_floor_cobble","CX-986/tex_wall_cut_stone","CX-677/tex_cliff_face","CX-677/tex_mossy_bank","CX-677/tex_wet_sand","CX-986/tex_wall_fieldstone"].map(x=>"assets/_inbox/codex/"+x+".png");
   const db = new Promise((resolve,reject)=>{
     const request=indexedDB.open("pyle-field3d-assets",1);
     request.onupgradeneeded=()=>request.result.createObjectStore("files");
@@ -128,36 +129,33 @@
   window.fieldRepo={
     revision:()=>revision,
     ready(cb){receive=cb;notice("");},
-    fetchFiles(json){const id=++next;jobs.set(id,null);many(JSON.parse(json)).then(()=>jobs.set(id,""),e=>jobs.set(id,e.message));return id;},
+    fetchFiles(json){
+      const id=++next;
+      jobs.set(id,null);
+      many(JSON.parse(json),false,(n,m)=>notice("게임 자료 불러오는 중 "+n+"/"+m))
+        .then(()=>jobs.set(id,""),error=>{
+          jobs.set(id,error.message);
+          $("failed").textContent=error.message;
+          if(!$("retryDialog").open)$("retryDialog").showModal();
+        }).finally(()=>notice(""));
+      return id;
+    },
     jobState(id){return jobs.get(id)===null?"pending":"done";},
     finish(id){const msg=jobs.get(id);jobs.delete(id);return msg;},openMaps,saveMap
   };
   $("login").onsubmit=async ev=>{
-    ev.preventDefault();auth=$("token").value.trim();$("token").value="";
+    ev.preventDefault();auth=$("token").value.trim()||auth;$("token").value="";
+    $("token").required=false;
     const b=ev.target.querySelector("button");b.disabled=true;
     try{
-      $("loginStatus").textContent="저장소 확인 중…";revision=(await api("/commits/main")).sha;
-      const bytes=await load(catalog)||await cache("readonly",revision+"/"+catalog);
-      const items=JSON.parse(decoder.decode(bytes)).items;
-      $("loginStatus").textContent="땅 무늬와 사물 견본을 준비하는 중…";
-      const failed=[];
-      const terrainProgress=(n,m)=>$("loginStatus").textContent="땅 무늬 불러오는 중 "+n+"/"+m;
-      let count=0;
-      for(const path of assetPaths){
-        terrainProgress(count,assetPaths.length);
-        try{await load(path);}catch{failed.push(path);}
-        count++;
-      }
-      await many(items.map(i=>i.thumb).filter(Boolean),true,(n,m)=>$("loginStatus").textContent="사물 견본 불러오는 중 "+n+"/"+m);
+      $("loginStatus").textContent="저장소 확인 중…";revision=(await api("/git/ref/heads/main")).object.sha;
+      await many([catalog,"tools/field_editor3d/cards/palette.webp"],false,
+        (n,m)=>$("loginStatus").textContent="편집 자료 불러오는 중 "+n+"/"+m);
       await engine.startGame({onProgress:(done,total)=>notice(total?"편집실 "+Math.round(100*done/total)+"%":"편집실 실행 중…")});
       running=true;close("connect");
-      if(failed.length){
-        $("failed").textContent="단색 땅으로 열었습니다. 불러오지 못한 무늬 · "+failed.map(p=>p.split("/").pop()).join(", ");
-        $("retryDialog").showModal();
-      }
     }catch(e){b.textContent="다시 시도";$("loginStatus").textContent=e.message;notice("");}finally{b.disabled=false;}
   };
   $("connect").addEventListener("cancel",ev=>ev.preventDefault());
-  $("retry").onclick=async()=>{try{await many(assetPaths);receive("textures");close("retryDialog");}catch(e){$("failed").textContent=e.message;}};
+  $("retry").onclick=()=>{close("retryDialog");receive("retry_detail");};
   $("connect").showModal();
 })();

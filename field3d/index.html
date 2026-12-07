@@ -6,7 +6,7 @@
 </style>
 <canvas id="canvas" tabindex="0"></canvas><output id="status" aria-live="polite"></output>
 <dialog id="connect"><form id="login"><h1>3D 필드 편집실</h1><p>게임 자료를 불러올 GitHub 저장소에 연결하세요.</p><label>GitHub 토큰<input id="token" type="password" required autocomplete="off"></label><p>jamggureogi/pyle_claude의 Contents 읽기·쓰기 권한을 사용합니다. 토큰은 이 탭을 닫으면 지워집니다.</p><button>연결하기</button><p id="loginStatus" aria-live="polite"></p></form></dialog>
-<dialog id="retryDialog"><h2>땅 무늬를 불러오지 못했습니다</h2><p id="failed"></p><button id="retry">다시 시도</button> <button data-close="retryDialog">단색으로 계속</button></dialog>
+<dialog id="retryDialog"><h2>게임 자료를 불러오지 못했습니다</h2><p id="failed"></p><button id="retry">다시 시도</button> <button data-close="retryDialog">단색으로 계속</button></dialog>
 <dialog id="files"><h2>필드 열기</h2><label>저장소의 칠하기 파일<select id="mapList"></select></label><div class="actions"><button id="open">열기</button><button class="secondary" data-close="files">취소</button></div><p id="openStatus"></p></dialog>
 <dialog id="save"><h2>저장소에 저장</h2><p id="summary"></p><label>맵 이름<input id="mapId" maxlength="80"></label><div class="actions"><button id="commit">저장</button><button class="secondary" data-close="save">취소</button></div><p id="saveStatus" aria-live="polite"></p></dialog>
 <script src="field.js"></script><script src="repo.js"></script></html>
