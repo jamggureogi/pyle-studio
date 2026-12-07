@@ -49,7 +49,7 @@
     if(pending.has(path))return pending.get(path);
     const task=(async()=>{
       const key=revision+"/"+path;
-      let bytes=await cache("readonly",key);
+      let bytes=await cache("readonly",key).catch(()=>null);
       if(!bytes){
         bytes=await contents(path,revision,true);
         try {await cache("readwrite",key,bytes);}catch{/* available for this session */}
@@ -62,11 +62,15 @@
     pending.set(path,task);
     try{return await task;}finally{pending.delete(path);}
   }
-  async function many(paths,optional=false){
+  async function many(paths,optional=false,progress=()=>{}){
     const list=[...new Set(paths)];
+    const total=list.length; let done=0;
+    progress(done,total);
     await Promise.all(Array.from({length:Math.min(4,list.length)},async()=>{
       while(list.length){
-        try{await load(list.shift());}catch(e){if(!optional||e.status!==404)throw e;}
+        const path=list.shift();
+        try{await load(path);}catch(e){if(!optional||e.status!==404)throw Error(path+" · "+e.message);}
+        progress(++done,total);
       }
     }));
   }
@@ -136,12 +140,24 @@
       const bytes=await load(catalog)||await cache("readonly",revision+"/"+catalog);
       const items=JSON.parse(decoder.decode(bytes)).items;
       $("loginStatus").textContent="땅 무늬와 사물 견본을 준비하는 중…";
-      await many(assetPaths);
-      await many(items.map(i=>i.thumb).filter(Boolean),true);
+      const failed=[];
+      const terrainProgress=(n,m)=>$("loginStatus").textContent="땅 무늬 불러오는 중 "+n+"/"+m;
+      let count=0;
+      for(const path of assetPaths){
+        terrainProgress(count,assetPaths.length);
+        try{await load(path);}catch{failed.push(path);}
+        count++;
+      }
+      await many(items.map(i=>i.thumb).filter(Boolean),true,(n,m)=>$("loginStatus").textContent="사물 견본 불러오는 중 "+n+"/"+m);
       await engine.startGame({onProgress:(done,total)=>notice(total?"편집실 "+Math.round(100*done/total)+"%":"편집실 실행 중…")});
       running=true;close("connect");
-    }catch(e){$("loginStatus").textContent=e.message;notice("");}finally{b.disabled=false;}
+      if(failed.length){
+        $("failed").textContent="단색 땅으로 열었습니다. 불러오지 못한 무늬 · "+failed.map(p=>p.split("/").pop()).join(", ");
+        $("retryDialog").showModal();
+      }
+    }catch(e){b.textContent="다시 시도";$("loginStatus").textContent=e.message;notice("");}finally{b.disabled=false;}
   };
   $("connect").addEventListener("cancel",ev=>ev.preventDefault());
+  $("retry").onclick=async()=>{try{await many(assetPaths);receive("textures");close("retryDialog");}catch(e){$("failed").textContent=e.message;}};
   $("connect").showModal();
 })();
