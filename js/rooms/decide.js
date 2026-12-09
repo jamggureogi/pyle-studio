@@ -44,7 +44,7 @@ function sentMarks(ctx, paths) {
   return box;
 }
 
-function card(ctx, d, tab) {
+export function card(ctx, d, tab) {
   const prev = d.answer || {};
   const chosen = new Set(Array.isArray(prev.choice) ? prev.choice : prev.choice ? [prev.choice] : []);
   let editing = d.status === '대기';

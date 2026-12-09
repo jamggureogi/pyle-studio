@@ -593,3 +593,11 @@ textarea.editor{width:100%;min-height:65vh;font-family:ui-monospace,Menlo,Consol
 .choice-follow .step{flex-wrap:wrap;padding:6px}
 .choice-follow .step>.line,.choice-follow .step>.cmd,.choice-follow .step>.dir{flex:1 1 240px}
 .choice-follow .step-tools{margin-left:auto}
+
+/* 보고 룸 (결정 + 확인 합침) */
+.rep-imgs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px;align-items:start;margin-top:4px}
+.rep-imgs .review-img{min-height:60px}
+.rep-kind{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:10px 10px 0 0;margin:0 0 -1px 10px;position:relative}
+.rep-kind.k-check{background:#dbe9f6;color:#25547d}
+.rep-kind.k-decide{background:#f3e3c8;color:#7a5316}
+.rep-filter{display:flex;gap:6px;margin:6px 0 10px;flex-wrap:wrap}

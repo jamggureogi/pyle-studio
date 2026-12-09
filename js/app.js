@@ -1,35 +1,24 @@
 import { GitHubStore, LocalStore } from './store.js';
 import { h, toast, errorBox, loading } from './ui.js';
-import * as home from './rooms/home.js';
-import * as scenario from './rooms/scenario.js';
-import * as requests from './rooms/requests.js';
-import * as story from './rooms/story.js';
-import * as character from './rooms/character.js';
-import * as system from './rooms/system.js';
-import * as maproom from './rooms/map.js';
-import * as decide from './rooms/decide.js';
-import * as review from './rooms/review.js';
-import * as codex from './rooms/codex.js';
-import * as uiroom from './rooms/ui.js';
-import * as writer from './rooms/writer.js';
-import * as art from './rooms/art.js';
-
 export const ROOMS = [
-  { id: 'home', name: '홈', ico: '🏠', mod: home },
-  { id: 'decide', name: '결정', ico: '🗳', mod: decide },
-  { id: 'review', name: '확인', ico: '🖼', mod: review },
-  { id: 'scenario', name: '시나리오', ico: '📜', mod: scenario },
-  { id: 'system', name: '시스템', ico: '⚔️', mod: system },
-  { id: 'character', name: '캐릭터', ico: '🧑', mod: character },
-  { id: 'art', name: '그림', ico: '🗂', mod: art },
-  { id: 'story', name: '스토리', ico: '🎬', mod: story },
-  { id: 'writer', name: '작가 제안', ico: '✍️', mod: writer },
-  { id: 'map', name: '맵', ico: '🗺️', mod: maproom },
-  { id: 'ui', name: 'UI', ico: '🎨', mod: uiroom },
-  { id: 'codex', name: '코덱스', ico: '🤝', mod: codex },
-  { id: 'requests', name: '요청함', ico: '📮', mod: requests },
+  // 주 메뉴 (사이드바에 늘 보이는 룸)
+  { id: 'requests', name: '요청함', ico: '📮', load: () => import('./rooms/requests.js') },
+  { id: 'report', name: '보고', ico: '🗳', load: () => import('./rooms/report.js') },
+  { id: 'story', name: '스토리', ico: '🎬', load: () => import('./rooms/story.js') },
+  // 자료실 (#/library 에서만 열림 — 처음 열 때 이 룸들의 자료는 불러오지 않음)
+  { id: 'home', name: '홈', ico: '🏠', lib: true, desc: '요청·결정 현황과 최근 변경', load: () => import('./rooms/home.js') },
+  { id: 'scenario', name: '시나리오', ico: '📜', lib: true, desc: '줄거리·장 구성', load: () => import('./rooms/scenario.js') },
+  { id: 'system', name: '시스템', ico: '⚔️', lib: true, desc: '전투·성장 수치', load: () => import('./rooms/system.js') },
+  { id: 'character', name: '캐릭터', ico: '🧑', lib: true, desc: '인물 설정·초상화', load: () => import('./rooms/character.js') },
+  { id: 'art', name: '그림', ico: '🗂', lib: true, desc: '그림 보관함(등록·검수·수정 요청)', load: () => import('./rooms/art.js') },
+  { id: 'writer', name: '작가 제안', ico: '✍️', lib: true, desc: '스토리 작가가 올린 제안', load: () => import('./rooms/writer.js') },
+  { id: 'map', name: '맵', ico: '🗺️', lib: true, desc: '맵 편집·3D 배치', load: () => import('./rooms/map.js') },
+  { id: 'ui', name: 'UI', ico: '🎨', lib: true, desc: '화면·메뉴 구성', load: () => import('./rooms/ui.js') },
+  { id: 'codex', name: '코덱스', ico: '🤝', lib: true, desc: 'Codex 작업 지시서 (Codex 전용)', load: () => import('./rooms/codex.js') },
 ];
-export const roomName = id => id === 'general' ? '일반' : ROOMS.find(r => r.id === id)?.name || id;
+// 예전 주소(#/decide, #/review)는 보고 룸으로
+const ALIAS = { decide: 'report', review: 'report' };
+export const roomName = id => id === 'general' ? '일반' : id === 'library' ? '자료실' : ROOMS.find(r => r.id === (ALIAS[id] || id))?.name || id;
 
 const DEFAULT_REPO = 'jamggureogi/pyle_claude';
 const app = document.getElementById('app');
@@ -126,13 +115,14 @@ function setupPage() {
 
 function parseHash() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-  return { room: parts[0] || 'home', rest: parts.slice(1) };
+  const room = parts[0] || 'requests';
+  return { room: ALIAS[room] || room, rest: parts.slice(1) };
 }
 
 let shellMain, navLinks = {};
 function buildShell() {
   navLinks = {};
-  const nav = h('nav', {}, ROOMS.map(r => {
+  const nav = h('nav', {}, [...ROOMS.filter(r => !r.lib), { id: 'library', name: '자료실', ico: '🗃' }].map(r => {
     const a = h('a', { href: `#/${r.id}` }, h('span', { class: 'ico' }, r.ico), h('span', {}, r.name), h('span', { class: 'badge warn', style: { display: 'none' } }));
     navLinks[r.id] = a;
     return a;
@@ -149,7 +139,7 @@ function buildShell() {
 
 // 방 아이콘의 알림 숫자가 무엇인지 (요청 req_mwdt1e7334r9: "어디서 찾아야 할지를 모르겠습니다… 안내해 줄 수 있는 표시")
 let badgeInfo = { waiting: [] };
-const NOTICE_SKIP = ['home', 'requests', 'decide', 'review', 'codex'];
+const NOTICE_SKIP = ['home', 'requests', 'report', 'library', 'codex'];
 
 function roomNotice(roomId, el, rest) {
   if (NOTICE_SKIP.includes(roomId)) return;
@@ -170,20 +160,19 @@ function roomNotice(roomId, el, rest) {
 async function updateBadges() {
   try {
     const safe = (path, fb) => store.getJSON(path, fb).catch(() => ({ data: fb }));
-    const [{ data }, dec, rev, cx] = await Promise.all([safe('data/requests.json', { requests: [] }), safe('data/decisions.json', { decisions: [] }), safe('data/review.json', { items: [] }), safe('data/codex_tasks.json', { tasks: [] })]);
+    // 코덱스 작업(7MB)·그림 보관함은 여기서 읽지 않음 — 주 메뉴에는 요청함·보고·스토리만 있어서 필요 없음
+    const [{ data }, dec, rev] = await Promise.all([safe('data/requests.json', { requests: [] }), safe('data/decisions.json', { decisions: [] }), safe('data/review.json', { items: [] })]);
     const special = {
-      decide: (dec.data.decisions || []).filter(d => d.status === '대기').length,
-      review: (rev.data.items || []).filter(x => x.status === '확인 대기').length,
-      codex: (cx.data.tasks || []).filter(t => ['완료', '질문'].includes(t.status)).length,
+      report: (dec.data.decisions || []).filter(d => d.status === '대기').length + (rev.data.items || []).filter(x => x.status === '확인 대기').length,
     };
     const waiting = (data.requests || []).filter(r => r.status === '대기' || r.status === '진행중');
     badgeInfo = { waiting };
     const drafts = (data.requests || []).filter(r => r.status === '임시저장').length;   // 감독 초안은 요청함에만 표시
     const count = room => waiting.filter(r => room === 'requests' || r.room === room).length + (room === 'requests' ? drafts : 0);
-    for (const r of ROOMS) {
+    for (const r of [...ROOMS, { id: 'library' }]) {
       const b = navLinks[r.id]?.querySelector('.badge');
       if (!b) continue;
-      const n = r.id === 'home' ? 0 : r.id in special ? special[r.id] : count(r.id);
+      const n = r.id === 'library' ? 0 : r.id in special ? special[r.id] : count(r.id);
       b.textContent = n;
       b.style.display = n ? '' : 'none';
     }
@@ -195,14 +184,17 @@ async function render() {
   if (!store) { app.replaceChildren(setupPage()); return; }
   if (!shellMain || !document.body.contains(shellMain)) { buildShell(); updateBadges(); }
   const { room, rest } = parseHash();
-  const def = ROOMS.find(r => r.id === room) || ROOMS[0];
-  for (const [id, a] of Object.entries(navLinks)) a.classList.toggle('on', id === def.id);
+  const def = room === 'library' ? { id: 'library', name: '자료실', load: () => import('./rooms/library.js') } : ROOMS.find(r => r.id === room) || ROOMS[0];
+  const navId = def.lib ? 'library' : def.id;
+  for (const [id, a] of Object.entries(navLinks)) a.classList.toggle('on', id === navId);
   const my = ++renderToken;
   shellMain.replaceChildren(h('div', { class: 'page' }, loading()));
   try {
-    const el = await def.mod.render(ctx, rest, def);
+    const mod = await def.load();
+    const el = await mod.render(ctx, rest, def);
     if (my !== renderToken) return;
     shellMain.replaceChildren(el);
+    if (def.lib && el.prepend) el.prepend(h('p', { class: 'muted', style: { fontSize: '13px', margin: '0 0 6px' } }, h('a', { href: '#/library' }, '← 자료실')));
     shellMain.scrollTop = 0;
     try { roomNotice(def.id, el, rest); } catch { /* 안내는 없어도 됨 */ }
   } catch (e) {

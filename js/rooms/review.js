@@ -49,7 +49,7 @@ function sentMarks(ctx, paths) {
   return box;
 }
 
-function card(ctx, it, tab) {
+export function card(ctx, it, tab) {
   const el = h('div', { class: 'card review-card' });
   const fb = it.feedback || {};
   let editing = it.status === '확인 대기';
@@ -73,7 +73,8 @@ function card(ctx, it, tab) {
     } catch (e) { toast(`그림을 열지 못했어요 (${e.message})`, true); }
   };
   // 그림 여러 장은 위에서 아래로 한 장씩 모두 보이게 (사용자 RV-2011·2012 "한 장밖에 안 보인다") — 스타일을 직접 넣어 옛 CSS가 남은 휴대폰에서도 같게
-  const extraBox = extra.length ? h('div', { style: { display: 'block', marginTop: '8px' } }) : null;
+  const extraBox = (imgBox || extra.length) ? h('div', { class: 'rep-imgs' }) : null;   // 그림은 2칸까지 나란히 (보고 룸 공통)
+  if (imgBox) extraBox.append(imgBox);
   const total = (it.file ? 1 : 0) + extra.length;
   extra.forEach((f, i) => {
     const n = (it.file ? 2 : 1) + i;
@@ -122,7 +123,6 @@ function card(ctx, it, tab) {
         h('span', { class: `badge ${it.status === '반영됨' ? 'ok' : it.status === '피드백' ? 'info' : it.status === '지난 내용' ? '' : 'warn'}` }, it.status),
         it.replacedBy && h('span', { class: 'muted', style: { fontSize: '12px' } }, `→ ${it.replacedBy}`)),
       h('div', { class: 'muted', style: { fontSize: '12px', margin: '2px 0 8px' } }, it.createdAt),
-      imgBox,
       extraBox,
       !closed && allImgs.length > 0 && h('div', { class: 'row ann-open-row' }, ...allImgs.map((p, i) => h('button', { class: 'btn small', title: '그림 위에 빨간 펜·연필로 표시해서 보내요', onclick: () => annotate(p) }, allImgs.length > 1 ? `✏️ ${i + 1}번 그림에 표시하기` : '✏️ 그림에 표시하기'))),
       marksRow(marks, draw, editing),
