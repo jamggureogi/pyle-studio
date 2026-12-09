@@ -127,6 +127,9 @@ textarea.editor{width:100%;min-height:65vh;font-family:ui-monospace,Menlo,Consol
 .flow-item>a,.group-head{padding-right:52px}
 .group-head{display:flex;align-items:center;gap:6px;padding:6px 8px;font-size:14px;font-weight:600;cursor:pointer;border-radius:6px}
 .group-head:hover{background:#f3f0e8}
+.sub-group-head{display:flex;align-items:center;gap:6px;padding:4px 8px 4px 22px;font-size:13px;font-weight:600;color:#6b6252;cursor:pointer;border-radius:6px}
+.sub-group-head:hover{background:#f3f0e8}
+.sub-group .indent{padding-left:40px}
 .flow-tools{position:absolute;right:4px;top:4px;display:none;gap:2px}
 .flow-item:hover>.flow-tools,.group-head:hover .flow-tools{display:flex}
 .flow-tools button,.step-tools button{border:1px solid var(--line);background:#fff;border-radius:5px;font-size:12px;width:24px;height:24px;padding:0;line-height:1}

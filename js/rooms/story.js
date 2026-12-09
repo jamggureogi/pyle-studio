@@ -28,7 +28,7 @@ let S = null;
 async function load(ctx) {
   const [st, ch, reg] = await Promise.all([ctx.store.getJSON(FILE), ctx.store.getJSON(CHARS, { characters: [] }), loadRegistry(ctx.store).catch(() => []), loadDialogueLayout(ctx.store)]);
   if (!st.data) { if (FILE !== 'data/story/prologue.json') { FILE = 'data/story/prologue.json'; localStorage.removeItem('pyle.storyFile'); return load(ctx); } throw new Error('스토리 데이터(data/story/prologue.json)가 없어요.'); }
-  S = { story: st.data, sha: st.sha, chars: ch.data, assets: reg, dirty: new Set(), flowDirty: false, checked: new Set(), openGroups: new Set(), store: ctx.store };
+  S = { story: st.data, sha: st.sha, chars: ch.data, assets: reg, dirty: new Set(), flowDirty: false, checked: new Set(), openGroups: new Set(), groupOpen: new Map(), store: ctx.store };
 }
 
 const uid = p => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -163,6 +163,18 @@ function flowTree(ctx, sel) {
       onDrop: (t, before) => { moveFlow(src, t.dataset, before); S.flowDirty = true; rerender(ctx, sel); },
     });
   };
+  // 묶음 안이 12개를 넘으면 장소(없으면 '마을 사람들')로 나눔. 작으면 나누지 않음.
+  const subGroups = (f, ids) => {
+    if (f.members.length <= 12) return [[null, ids]];
+    const order = [], by = new Map();
+    for (const id of ids) {
+      const sc = S.story.scenes[id] || {};
+      const label = (sc.location || '').trim() || '마을 사람들 (장소 없음)';
+      if (!by.has(label)) { by.set(label, []); order.push(label); }
+      by.get(label).push(id);
+    }
+    return order.map(l => [l, by.get(l)]);
+  };
   const draw = () => {
     const term = q.value.trim();
     const match = id => {
@@ -179,15 +191,28 @@ function flowTree(ctx, sel) {
       }
       const members = f.members.filter(match);
       if (term && !members.length) return null;
-      const open = term || S.openGroups.has(f.id) || f.members.includes(sel);
-      const head = h('div', { class: 'group-head', onclick: e => { if (e.target.closest('.grip')) return; S.openGroups.has(f.id) ? S.openGroups.delete(f.id) : S.openGroups.add(f.id); draw(); } },
+      // 접힘 상태: 사용자가 누른 대로 기억 (처음에는 고른 장면이 든 묶음만 펼침) — 사용자 12/9 '펼치면 다시 접히지 않음'
+      const isOpen = (key, hasSel) => S.groupOpen.has(key) ? S.groupOpen.get(key) : hasSel;
+      const toggle = (key, hasSel) => { S.groupOpen.set(key, !isOpen(key, hasSel)); draw(); };
+      const open = !!term || isOpen(f.id, f.members.includes(sel));
+      const head = h('div', { class: 'group-head', onclick: e => { if (e.target.closest('.grip') || e.target.closest('.flow-tools')) return; toggle(f.id, f.members.includes(sel)); } },
         h('span', { class: 'grip' }, '⠿'), h('span', {}, open ? '▾' : '▸'), h('span', { class: 'name' }, f.title), h('span', { class: 'badge' }, f.members.length), flowTools(ctx, i));
       const box = h('div', { class: 'flow-item group', 'data-drop': 'flow', 'data-fi': i }, head,
-        open && h('div', {}, members.map(id => {
-          const mi = f.members.indexOf(id);
-          const link = sceneLink(id, true, { 'data-drop': 'member', 'data-gid': f.id, 'data-mi': mi });
-          if (link) wireDrag(link, { kind: 'member', gid: f.id, mi });
-          return link;
+        open && h('div', {}, subGroups(f, members).map(([label, ids]) => {
+          const rows = ids.map(id => {
+            const mi = f.members.indexOf(id);
+            const link = sceneLink(id, true, { 'data-drop': 'member', 'data-gid': f.id, 'data-mi': mi });
+            if (link) wireDrag(link, { kind: 'member', gid: f.id, mi });
+            return link;
+          });
+          if (label === null) return rows;
+          // 큰 묶음은 장소별 작은 묶음으로 한 번 더 나눔 (사용자 12/9 '장면이 너무 잘게 쪼개져 고르기 불편')
+          const key = f.id + '|' + label, hasSel = ids.includes(sel);
+          const subOpen = !!term || isOpen(key, hasSel);
+          return h('div', { class: 'sub-group' },
+            h('div', { class: 'sub-group-head', onclick: () => toggle(key, hasSel) },
+              h('span', {}, subOpen ? '▾' : '▸'), h('span', { class: 'name' }, label), h('span', { class: 'badge' }, ids.length)),
+            subOpen && h('div', {}, rows));
         }),
           h('a', { href: '#', class: 'indent add', onclick: e => { e.preventDefault(); addScene(ctx, { group: f }); } }, '+ 이 묶음에 NPC 대화 추가')));
       makeDraggable(head.querySelector('.grip'), box, {
@@ -200,7 +225,7 @@ function flowTree(ctx, sel) {
   q.addEventListener('input', draw);
   draw();
   const byClaude = Object.values(S.story.scenes).filter(x => x.claudeNote);
-  const notice = byClaude.length && h('details', { class: 'claude-notice' },
+  const notice = byClaude.length > 0 && h('details', { class: 'claude-notice' },
     h('summary', {}, h('b', {}, `🤖 Claude가 새로 쓴 대사 ${byClaude.length}개`), ' — 눌러서 보기'),
     h('div', { class: 'row', style: { margin: '4px 0', gap: '8px', alignItems: 'center' } },
       h('span', { class: 'muted' }, '읽어 보고 장면마다 [확인했어요]를 누르거나, 이미 다 보셨으면 오른쪽 버튼으로 한 번에. 목록에도 🤖가 붙어 있어요.'),
@@ -217,6 +242,9 @@ function flowTree(ctx, sel) {
   return h('div', { class: 'card tree story-tree' },
     notice,
     h('div', { class: 'row', style: { marginBottom: '8px', fontSize: '12px' } }, STATUSES.map(s => h('span', { class: `badge ${statusClass[s]}` }, `${s} ${counts[s] || 0}`))),
+    h('div', { class: 'row', style: { gap: '6px', margin: '6px 0', fontSize: '12px' } },
+      h('button', { class: 'btn small', onclick: () => { S.story.flow.forEach(f => { if (f.kind === 'group') { S.groupOpen.set(f.id, false); for (const k of S.groupOpen.keys()) if (k.startsWith(f.id + '|')) S.groupOpen.set(k, false); } }); draw(); } }, '▸ 묶음 모두 접기'),
+      h('button', { class: 'btn small', onclick: () => { S.story.flow.forEach(f => { if (f.kind === 'group') S.groupOpen.set(f.id, true); }); draw(); } }, '▾ 모두 펼치기')),
     q, list,
     h('div', { class: 'row', style: { marginTop: '10px' } },
       h('button', { class: 'btn small', onclick: () => addScene(ctx, { after: sel }) }, '+ 장면'),
@@ -293,7 +321,7 @@ async function addGroup(ctx, after) {
   const idx = S.story.flow.findIndex(f => f.id === after || f.members?.includes(after));
   const g = { kind: 'group', id: uid('group'), title: name.value.trim(), members: [] };
   S.story.flow.splice(idx + 1, 0, g);
-  S.openGroups.add(g.id);
+  S.openGroups.add(g.id); S.groupOpen.set(g.id, true);
   S.flowDirty = true;
   addScene(ctx, { group: g });
 }
