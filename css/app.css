@@ -625,3 +625,4 @@ textarea.editor{width:100%;min-height:65vh;font-family:ui-monospace,Menlo,Consol
 .step.direction .dir{flex:1}
 .step.direction textarea{width:100%}
 .dir-badge{white-space:nowrap}
+body:not(.story-full) .only-full{display:none!important}

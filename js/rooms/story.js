@@ -403,7 +403,7 @@ function sceneEditor(ctx, id) {
         h('label', { class: 'field' }, h('span', {}, '종류'), catSel),
         h('label', { class: 'field' }, h('span', {}, '장소'), input('location')),
         s.category === 'npc' && h('label', { class: 'field' }, h('span', {}, '대화 대상 (NPC 키)'), input('npc', { placeholder: '예) 인물 id 또는 resident_03' })),
-        h('label', { class: 'field wide' }, h('span', {}, '연출 메모 (게임에 나오지 않는 설명)'), input('note', { tag: 'textarea', rows: 2 }))),
+        h('label', { class: 'field wide only-full' }, h('span', {}, '연출 메모 (클로드 작업 기록 · 게임에 안 나옴)'), input('note', { tag: 'textarea', rows: 2 }))),
       conditionsInfo(s)),
     h('div', { class: 'card' },
       h('div', { class: 'row', style: { marginBottom: '8px' } }, h('h2', { style: { margin: 0 } }, '대사와 연출'), h('span', { style: { width: '12px' } }), viewSwitch(drawSteps), h('span', { class: 'spacer' }), clipboardTools(s, s.steps, drawSteps, change)),
@@ -416,7 +416,7 @@ function conditionsInfo(s) {
   const parts = [];
   if (s.conditions && Object.keys(s.conditions).length) parts.push(`발생 조건: ${Object.entries(s.conditions).map(([k, v]) => `${k}=${v}`).join(', ')}`);
   if (s.onceFlag) parts.push(`한 번만: ${s.onceFlag}`);
-  return parts.length ? h('p', { class: 'muted', style: { fontSize: '12px', margin: '4px 0 0' } }, parts.join(' · ')) : null;
+  return parts.length ? h('p', { class: 'muted only-full', style: { fontSize: '12px', margin: '4px 0 0' } }, parts.join(' · ')) : null;
 }
 
 function stepList(ctx, s, steps, redraw, change) {
@@ -793,8 +793,9 @@ function presetMenu(onPick, label = '+ 🎬 연출 넣기') {
 }
 function viewSwitch(redraw) {
   const full = viewMode() === 'full';
+  document.body.classList.toggle('story-full', full);
   return h('label', { class: 'view-switch', title: '평소엔 끄고 쓰세요. 켜면 연출 명령을 직접 고를 수 있어요.' },
-    h('input', { type: 'checkbox', checked: full, onchange: e => { try { localStorage.setItem(VIEW_KEY, e.target.checked ? 'full' : 'simple'); } catch {} redraw(); } }),
+    h('input', { type: 'checkbox', checked: full, onchange: e => { try { localStorage.setItem(VIEW_KEY, e.target.checked ? 'full' : 'simple'); } catch {} document.body.classList.toggle('story-full', e.target.checked); redraw(); } }),
     ' 연출 명령 직접 고치기');
 }
 
