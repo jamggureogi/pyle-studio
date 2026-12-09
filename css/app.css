@@ -604,3 +604,13 @@ textarea.editor{width:100%;min-height:65vh;font-family:ui-monospace,Menlo,Consol
 .rep-kind.k-check{background:#dbe9f6;color:#25547d}
 .rep-kind.k-decide{background:#f3e3c8;color:#7a5316}
 .rep-filter{display:flex;gap:6px;margin:6px 0 10px;flex-wrap:wrap}
+/* 명령 고르기 칸 (12/9) */
+.cmd-form{display:flex;flex-wrap:wrap;gap:6px 14px;flex:1 1 300px;min-width:0;align-items:center}
+.cmd-form .cf{display:flex;align-items:center;gap:6px;font-size:13px;flex:0 1 auto}
+.cmd-form .cf-l{color:#6b6252;white-space:nowrap}
+.cmd-form .cf input:not([type=checkbox]):not([type=color]){flex:0 1 160px;width:160px}
+.cmd-form .cf input.dur{flex:0 0 64px;width:64px}
+.cmd-form .cf-b{gap:4px;white-space:nowrap;flex:0 0 auto}
+.cmd-form .cf-b input{flex:0 0 auto;width:auto}
+.cmd-form .cf-pos{gap:4px;flex-wrap:nowrap}
+.step>.cmd select.op-sel{flex:0 0 auto;font-weight:600}

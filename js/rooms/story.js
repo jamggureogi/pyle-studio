@@ -474,33 +474,11 @@ function stepRow(ctx, s, steps, st, i, redraw, change) {
     text.oninput = () => { st.text = text.value; change(); };
     body = h('div', { class: 'dir' }, h('span', { class: 'tag' }, '연출'), text);
   } else {
-    const opSel = h('select', {}, Object.entries(OPS).map(([v, l]) => h('option', { value: v, selected: v === st.op }, l)));
-    if (!OPS[st.op]) opSel.append(h('option', { value: st.op, selected: true }, st.op));
-    opSel.onchange = () => { st.op = opSel.value; change(); };
-    // 칸 자리처럼 [x, y] 값은 대괄호째 적는다 (예: to=[16, 29], speed=2.4)
-    const fmt = v => Array.isArray(v) ? `[${v.join(', ')}]` : v;
-    const args = h('input', { value: Object.entries(st.args || {}).map(([k, v]) => `${k}=${fmt(v)}`).join(', '), placeholder: '예) key=dinner · to=[16, 29]' });
-    args.oninput = () => {
-      st.args = {};
-      const parts = []; let cur = '', depth = 0;
-      for (const ch of args.value) {
-        if (ch === '[') depth++; else if (ch === ']') depth = Math.max(0, depth - 1);
-        if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch;
-      }
-      parts.push(cur);
-      for (const part of parts) {
-        const [k, ...v] = part.split('=');
-        if (!k.trim()) continue;
-        let val = v.join('=').trim();
-        if (val === 'true') val = true; else if (val === 'false') val = false;
-        else if (val.startsWith('[') && val.endsWith(']')) val = val.slice(1, -1).split(',').map(x => x.trim()).filter(Boolean).map(x => isNaN(x) ? x : Number(x));
-        else if (val !== '' && !isNaN(val)) val = Number(val);
-        st.args[k.trim()] = val;
-      }
-      change();
-    };
-    const camOk = st.op === 'camera_pan' && (st.args?.target == null || typeof st.args.target === 'string');
-    body = h('div', { class: 'cmd' }, h('span', { class: 'tag' }, '명령'), opSel, isShowCg(st.op) ? cgPicker(ctx, st, change, redraw) : camOk ? panPicker(st, steps, change, args) : args);
+    const opSel = opSelect(st);
+    opSel.addEventListener('change', () => { if (isShowCg(opSel.value)) st.args = { key: '', duration: 0.9 }; });
+    // 명령 종류를 바꾸면 그 종류의 기본값으로 (예전 칸 값은 안 맞으니 비움 — 같은 이름 칸은 남김)
+    opSel.onchange = () => { const keep = new Set((CMD_FIELDS[opSel.value] || []).map(f => f.k)); const old = st.args || {}; st.op = opSel.value; st.args = {}; for (const k of keep) if (k in old) st.args[k] = old[k]; change(); };
+    body = h('div', { class: 'cmd' }, h('span', { class: 'tag' }, '명령'), opSel, isShowCg(st.op) ? cgPicker(ctx, st, change, redraw) : cmdForm(st, steps, change, redraw));
     opSel.addEventListener('change', redraw);
   }
   row.append(grip, check, body, tools);
@@ -553,6 +531,167 @@ function panPicker(st, steps, change, rawInput) {
   const box = h('span', { class: 'row' }, who, h('span', {}, ' 시간'), dur, h('span', {}, '초 '), h('label', {}, fol, ' 따라가기'), raw);
   raw.onclick = () => box.replaceWith(rawInput);
   return box;
+}
+
+// ---------- 명령 고르기 칸 (사용자 12/9 "코드처럼 적힌 것을 드롭다운으로 골라 고치게") ----------
+// 자료 모양(op·args)은 그대로 — 화면만 고르기 칸으로. 칸에 없는 값은 아래 '그 밖의 값' 줄에 그대로 남아 지워지지 않음.
+const OP_GROUPS = [
+  ['화면', ['fade_out', 'fade_in', 'whiteout', 'flash', 'shake', 'tint', 'fog', 'show_cg', 'hide_cg', 'caption', 'chapter_title', 'title_motion']],
+  ['카메라', ['camera_pan']],
+  ['인물', ['actor_show', 'actor_move', 'actor_face', 'actor_emote', 'actor_pose', 'actor_hide', 'actor_glow', 'actor_stop', 'party_at']],
+  ['사물', ['prop_anim', 'prop_move', 'prop_image', 'prop_rustle']],
+  ['진행', ['wait', 'go_map', 'start_battle', 'ask_save', 'set_flag', 'give_item', 'remove_item', 'replace_item', 'give_money', 'add_party', 'open_shop']],
+  ['소리', ['play_se', 'play_bgm']],
+];
+const OP_NAMES = {
+  ...OPS, whiteout: '화면 하얗게', tint: '화면 색 입히기', fog: '안개', actor_emote: '인물 머리 위 표시 (! ? …)', actor_pose: '인물 자세',
+  actor_glow: '인물 빛나기', actor_stop: '인물 멈추기', party_at: '일행 자리 잡기', prop_anim: '사물 움직임', prop_move: '사물 옮기기',
+  prop_image: '사물 그림 바꾸기', ask_save: '저장 물어보기', replace_item: '아이템 바꾸기',
+};
+const DUR = [[0, '바로 (컷)'], [0.4, '빠르게 0.4초'], [0.6, '조금 빠르게 0.6초'], [0.8, '보통 0.8초'], [1.2, '천천히 1.2초'], [2.2, '아주 천천히 2.2초']];
+const WAIT = [[0.3, '아주 잠깐 0.3초'], [0.5, '잠깐 0.5초'], [0.8, '보통 0.8초'], [1.2, '조금 길게 1.2초'], [2, '길게 2초']];
+const SPEED = [[1.7, '천천히 걷기'], [2.4, '보통 걷기'], [3, '서둘러 걷기'], [4.2, '뛰기']];
+const DIRS = [['down', '아래 (화면 쪽)'], ['up', '위 (안쪽)'], ['left', '왼쪽'], ['right', '오른쪽']];
+const F = (k, label, type, extra = {}) => ({ k, label, type, ...extra });
+const CMD_FIELDS = {
+  fade_out: [F('duration', '걸리는 시간', 'dur')], fade_in: [F('duration', '걸리는 시간', 'dur')],
+  whiteout: [F('duration', '걸리는 시간', 'dur'), F('hold', '하얀 채로', 'wait')],
+  flash: [F('duration', '길이', 'dur')], shake: [F('duration', '흔드는 시간', 'dur')],
+  tint: [F('color', '색', 'color'), F('duration', '바뀌는 시간', 'dur')],
+  fog: [F('strength', '짙기 (0 = 없앰)', 'num'), F('color', '색', 'color')],
+  hide_cg: [F('duration', '사라지는 시간', 'dur')],
+  caption: [F('text', '글', 'text'), F('hold', '보여 주는 시간', 'wait'), F('duration', '나타나는 시간', 'dur')],
+  chapter_title: [F('chapter', '몇 장', 'num'), F('hold', '보여 주는 시간', 'wait')],
+  camera_pan: [F('target', '비출 대상', 'actor'), F('duration', '옮겨 가는 시간', 'dur'), F('follow', '그 인물이 걸으면 따라가기', 'bool')],
+  actor_show: [F('id', '이 장면에서 부를 이름(id)', 'idnew'), F('npc', '누구 (인물)', 'npc'), F('monster', '또는 마물', 'used'), F('at', '서는 자리', 'pos'), F('face', '보는 방향', 'dir'), F('fade', '나타나는 시간', 'dur')],
+  actor_move: [F('id', '누가', 'actor'), F('to', '어디로', 'pos'), F('speed', '빠르기', 'speed'), F('faceEnd', '도착해서 볼 방향', 'dir'), F('wait', '다 걸을 때까지 다음으로 안 넘어감', 'bool', { def: true }), F('direct', '곧게 가기 (길 찾기 안 함)', 'bool'), F('through', '사람·사물 뚫고 지나가기', 'bool')],
+  actor_face: [F('id', '누가', 'actor'), F('dir', '방향', 'dir'), F('to', '또는 이 사람 쪽 보기', 'actor')],
+  actor_emote: [F('id', '누가', 'actor'), F('icon', '표시', 'pick', { opts: [['!', '! 놀람'], ['?', '? 궁금'], ['…', '… 말없음']] })],
+  actor_pose: [F('id', '누가', 'actor'), F('pose', '자세', 'used')],
+  actor_hide: [F('id', '누구를', 'actor'), F('fade', '사라지는 시간', 'dur')],
+  actor_glow: [F('id', '누가', 'actor'), F('color', '빛 색', 'color'), F('duration', '시간', 'dur')],
+  wait: [F('duration', '기다리는 시간', 'wait')],
+  go_map: [F('map', '맵', 'used'), F('start', '들어서는 자리', 'used'), F('label', '때 알림 글 (예: 다음 날 아침)', 'text'), F('keepDark', '어두운 채로 옮기기', 'bool')],
+  start_battle: [F('key', '전투', 'used')],
+  set_flag: [F('key', '플래그 이름', 'used'), F('value', '켜기', 'bool')],
+  give_item: [F('key', '아이템', 'used'), F('amount', '개수', 'num')], remove_item: [F('key', '아이템', 'used'), F('amount', '개수', 'num')],
+  give_money: [F('amount', '금액', 'num')], add_party: [F('key', '동료', 'npc')], open_shop: [F('key', '상점', 'used')],
+  play_se: [F('key', '효과음', 'used')], play_bgm: [F('key', '배경음악', 'used')],
+};
+// 이 장 자료에서 이 명령·칸에 이미 쓴 값들 (고르기 후보)
+function usedValues(op, k) {
+  const out = new Set();
+  const walk = steps => { for (const x of steps || []) { if (x.kind === 'cmd' && x.op === op && x.args && typeof x.args[k] === 'string' && x.args[k]) out.add(x.args[k]); if (x.kind === 'choice') for (const o of x.options || []) walk(o.steps); } };
+  for (const sc of Object.values(S.story.scenes)) walk(sc.steps);
+  return [...out].sort();
+}
+function cmdForm(st, steps, change, redraw) {
+  st.args ||= {};
+  const fields = CMD_FIELDS[st.op] || [];
+  const a = st.args;
+  const set = (k, v) => { if (v === undefined || v === '' || v === null) delete a[k]; else a[k] = v; change(); };
+  const wrap = (label, ...el) => h('label', { class: 'cf' }, h('span', { class: 'cf-l' }, label), ...el);
+  const presetNum = (k, list, unit = '초') => {
+    const cur = a[k];
+    const known = list.some(([v]) => v === cur);
+    const sel = h('select', {}, h('option', { value: '', selected: cur === undefined }, '— 기본'),
+      ...list.map(([v, l]) => h('option', { value: String(v), selected: v === cur }, l)),
+      h('option', { value: 'x', selected: cur !== undefined && !known }, '직접 정하기…'));
+    const num = h('input', { type: 'number', step: 0.1, min: 0, class: 'dur', value: cur ?? '', style: { display: cur !== undefined && !known ? '' : 'none' } });
+    sel.onchange = () => { if (sel.value === 'x') { num.style.display = ''; num.focus(); return; } num.style.display = 'none'; set(k, sel.value === '' ? undefined : Number(sel.value)); };
+    num.oninput = () => set(k, num.value === '' ? undefined : Number(num.value));
+    return [sel, num, num.style.display === '' ? h('span', { class: 'muted' }, unit) : null];
+  };
+  const cast = () => { const c = stageCast(steps); for (const f of fields) if (f.type === 'actor' && typeof a[f.k] === 'string' && a[f.k] && !c.has(a[f.k])) c.set(a[f.k], a[f.k]); return c; };
+  const actorSel = (k, allowNone) => {
+    const sel = h('select', {}, h('option', { value: '', selected: !a[k] }, allowNone ? '— 없음' : '— 고르기'), ...[...cast()].map(([id, nm]) => h('option', { value: id, selected: a[k] === id }, nm)));
+    sel.onchange = () => set(k, sel.value || undefined);
+    return sel;
+  };
+  const datalistInput = (k, values, ph = '') => {
+    const id = uid('dl');
+    const inp = h('input', { value: a[k] ?? '', list: id, placeholder: ph || '고르거나 적기' });
+    inp.oninput = () => set(k, inp.value.trim() || undefined);
+    return [inp, h('datalist', { id }, values.map(v => h('option', { value: v })))];
+  };
+  const posField = k => {
+    const v = a[k];
+    const isXY = Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number');
+    const mode = h('select', {}, h('option', { value: 'xy', selected: isXY || v == null }, '칸 자리 (x, y)'), h('option', { value: 'actor', selected: typeof v === 'string' }, '인물 곁으로'),
+      !isXY && v != null && typeof v !== 'string' ? h('option', { value: 'raw', selected: true }, '직접 적은 값') : null);
+    const x = h('input', { type: 'number', step: 0.5, class: 'dur', value: isXY ? v[0] : '', placeholder: 'x' });
+    const y = h('input', { type: 'number', step: 0.5, class: 'dur', value: isXY ? v[1] : '', placeholder: 'y' });
+    const xy = () => { if (x.value !== '' && y.value !== '') set(k, [Number(x.value), Number(y.value)]); };
+    x.oninput = xy; y.oninput = xy;
+    const who = actorSel(k);
+    const box = h('span', { class: 'row cf-pos' });
+    const draw = () => box.replaceChildren(mode, ...(mode.value === 'xy' ? [x, y] : mode.value === 'actor' ? [who] : [h('span', { class: 'muted' }, JSON.stringify(v))]));
+    mode.onchange = () => { if (mode.value === 'xy') xy(); draw(); };
+    draw();
+    return box;
+  };
+  const npcSel = k => {
+    const chars = speakers().filter(sp => !['system', 'narration'].includes(sp.id));
+    const known = chars.some(c => c.id === a[k]);
+    const [inp, dl] = datalistInput(k, chars.map(c => c.id));
+    const sel = h('select', {}, h('option', { value: '', selected: !a[k] }, '— 없음'), ...chars.map(c => h('option', { value: c.id, selected: a[k] === c.id }, `${c.name} (${c.id})`)),
+      h('option', { value: 'x', selected: !!a[k] && !known }, '직접 적기…'));
+    inp.style.display = a[k] && !known ? '' : 'none';
+    sel.onchange = () => { if (sel.value === 'x') { inp.style.display = ''; inp.focus(); return; } inp.style.display = 'none'; set(k, sel.value || undefined); };
+    return [sel, inp, dl];
+  };
+  const rows = fields.map(f => {
+    switch (f.type) {
+      case 'dur': return wrap(f.label, ...presetNum(f.k, DUR));
+      case 'wait': return wrap(f.label, ...presetNum(f.k, WAIT));
+      case 'speed': return wrap(f.label, ...presetNum(f.k, SPEED, ''));
+      case 'dir': { const s2 = h('select', {}, h('option', { value: '', selected: !a[f.k] }, '— 그대로'), ...DIRS.map(([v, l]) => h('option', { value: v, selected: a[f.k] === v }, l))); s2.onchange = () => set(f.k, s2.value || undefined); return wrap(f.label, s2); }
+      case 'pick': { const has = f.opts.some(([v]) => v === (a[f.k] ?? '')); const s2 = h('select', {}, ...f.opts.map(([v, l]) => h('option', { value: v, selected: (a[f.k] ?? '') === v }, l)), !has ? h('option', { value: a[f.k], selected: true }, String(a[f.k])) : null); s2.onchange = () => set(f.k, s2.value || undefined); return wrap(f.label, s2); }
+      case 'bool': { const def = !!f.def; const c = h('input', { type: 'checkbox', checked: a[f.k] === undefined ? def : !!a[f.k] }); c.onchange = () => set(f.k, c.checked === def ? undefined : c.checked); return h('label', { class: 'cf cf-b' }, c, ' ', f.label); }
+      case 'actor': return wrap(f.label, actorSel(f.k, f.k !== 'id' && f.k !== 'target'));
+      case 'idnew': { const [inp, dl] = datalistInput(f.k, [...stageCast(steps).keys()], '예) helper'); return wrap(f.label, inp, dl); }
+      case 'pos': return wrap(f.label, posField(f.k));
+      case 'npc': return wrap(f.label, ...npcSel(f.k));
+      case 'used': return wrap(f.label, ...datalistInput(f.k, usedValues(st.op, f.k)));
+      case 'color': { const c = h('input', { type: 'color', value: typeof a[f.k] === 'string' && a[f.k].startsWith('#') ? a[f.k] : '#000000' }); c.oninput = () => set(f.k, c.value); return wrap(f.label, c); }
+      case 'num': { const n = h('input', { type: 'number', class: 'dur', value: a[f.k] ?? '' }); n.oninput = () => set(f.k, n.value === '' ? undefined : Number(n.value)); return wrap(f.label, n); }
+      default: { const t = h('input', { value: a[f.k] ?? '' }); t.oninput = () => set(f.k, t.value || undefined); return wrap(f.label, t); }
+    }
+  });
+  // 칸에 없는 값 (드물게 쓰는 세부값) — 지우지 않고 그대로 보여 주고 고칠 수 있게
+  const known = new Set(fields.map(f => f.k));
+  const extraKeys = Object.keys(a).filter(k => !known.has(k));
+  const fmt = v => Array.isArray(v) ? `[${v.join(', ')}]` : v;
+  let extra = null;
+  if (extraKeys.length || !fields.length) {
+    const inp = h('input', { value: extraKeys.map(k => `${k}=${fmt(a[k])}`).join(', '), placeholder: fields.length ? '그 밖의 값 (드물게 씀)' : '예) key=dinner · to=[16, 29]' });
+    inp.oninput = () => {
+      for (const k of extraKeys) delete a[k];
+      const parts = []; let cur = '', depth = 0;
+      for (const ch of inp.value) { if (ch === '[') depth++; else if (ch === ']') depth = Math.max(0, depth - 1); if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch; }
+      parts.push(cur);
+      extraKeys.length = 0;
+      for (const part of parts) {
+        const [k, ...v] = part.split('='); if (!k.trim()) continue;
+        let val = v.join('=').trim();
+        if (val === 'true') val = true; else if (val === 'false') val = false;
+        else if (val.startsWith('[') && val.endsWith(']')) val = val.slice(1, -1).split(',').map(x => x.trim()).filter(Boolean).map(x => isNaN(x) ? x : Number(x));
+        else if (val !== '' && !isNaN(val)) val = Number(val);
+        a[k.trim()] = val; extraKeys.push(k.trim());
+      }
+      change();
+    };
+    extra = wrap(fields.length ? '그 밖의 값' : '값', inp);
+  }
+  return h('div', { class: 'cmd-form' }, ...rows, extra);
+}
+function opSelect(st) {
+  const inGroups = new Set(OP_GROUPS.flatMap(g => g[1]));
+  const sel = h('select', { class: 'op-sel' },
+    ...OP_GROUPS.map(([g, ops]) => h('optgroup', { label: g }, ops.map(o => h('option', { value: o, selected: o === st.op }, OP_NAMES[o] || o)))),
+    h('optgroup', { label: '그 밖' }, Object.keys(OPS).filter(o => !inGroups.has(o)).map(o => h('option', { value: o, selected: o === st.op }, OPS[o]))),
+    !OP_NAMES[st.op] ? h('option', { value: st.op, selected: true }, st.op) : null);
+  return sel;
 }
 
 function newLine(speaker = firstSpeaker()) { return { id: uid('L'), kind: 'line', speaker, emotion: 'normal', text: '' }; }
