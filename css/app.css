@@ -614,3 +614,14 @@ textarea.editor{width:100%;min-height:65vh;font-family:ui-monospace,Menlo,Consol
 .cmd-form .cf-b input{flex:0 0 auto;width:auto}
 .cmd-form .cf-pos{gap:4px;flex-wrap:nowrap}
 .step>.cmd select.op-sel{flex:0 0 auto;font-weight:600}
+/* 연출 요약 띠 · 지문 (12/9) */
+.band{display:flex;gap:6px;align-items:baseline;margin:2px 0 2px 30px;padding:3px 10px;border-radius:6px;background:var(--panel2,rgba(127,127,127,.08));color:var(--muted,#888);font-size:12px;line-height:1.5}
+.band-txt{flex:1;overflow-wrap:anywhere}
+.view-switch{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--muted,#888);cursor:pointer}
+.dir-head{display:flex;gap:8px;align-items:center;margin-bottom:4px}
+.dir-badge{font-size:12px;padding:1px 8px;border-radius:10px}
+.dir-badge.wait{background:rgba(230,160,40,.18);color:#b07010}
+.dir-badge.done{background:rgba(60,170,90,.16);color:#2f8a4c}
+.step.direction .dir{flex:1}
+.step.direction textarea{width:100%}
+.dir-badge{white-space:nowrap}

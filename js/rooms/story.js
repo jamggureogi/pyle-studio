@@ -406,7 +406,7 @@ function sceneEditor(ctx, id) {
         h('label', { class: 'field wide' }, h('span', {}, '연출 메모 (게임에 나오지 않는 설명)'), input('note', { tag: 'textarea', rows: 2 }))),
       conditionsInfo(s)),
     h('div', { class: 'card' },
-      h('div', { class: 'row', style: { marginBottom: '8px' } }, h('h2', { style: { margin: 0 } }, '대사와 연출'), h('span', { class: 'spacer' }), clipboardTools(s, s.steps, drawSteps, change)),
+      h('div', { class: 'row', style: { marginBottom: '8px' } }, h('h2', { style: { margin: 0 } }, '대사와 연출'), h('span', { style: { width: '12px' } }), viewSwitch(drawSteps), h('span', { class: 'spacer' }), clipboardTools(s, s.steps, drawSteps, change)),
       stepsBox,
       addButtons(s.steps, drawSteps, change)),
     s.category === 'npc' && repeatEditor(ctx, s, change));
@@ -421,7 +421,24 @@ function conditionsInfo(s) {
 
 function stepList(ctx, s, steps, redraw, change) {
   if (!steps.length) return [h('div', { class: 'empty' }, '아직 대사가 없어요. 아래 버튼으로 추가하세요.')];
-  return steps.map((st, i) => stepRow(ctx, s, steps, st, i, redraw, change));
+  const mode = viewMode();
+  if (mode === 'full') return steps.map((st, i) => stepRow(ctx, s, steps, st, i, redraw, change));
+  // 이어진 명령을 띠 하나로
+  const out = [];
+  for (let i = 0; i < steps.length;) {
+    if (steps[i].kind !== 'cmd') { out.push(stepRow(ctx, s, steps, steps[i], i, redraw, change)); i++; continue; }
+    let j = i; while (j < steps.length && steps[j].kind === 'cmd') j++;
+    out.push(stageBand(ctx, s, steps, i, j, redraw, change, mode));
+    i = j;
+  }
+  return out;
+}
+function stageBand(ctx, s, steps, from, to, redraw, change, mode) {
+  // 기본 화면: 연출 명령은 읽기 전용 회색 한 줄 (고치고 싶으면 그 자리에 지문으로 부탁 — 클로드가 바꿈)
+  const items = steps.slice(from, to);
+  return h('div', { class: 'band', title: '연출 요약 (클로드가 지문을 보고 짠 것). 고치고 싶으면 이 아래에 지문으로 적어 주세요.' },
+    h('span', { class: 'band-ic' }, '🎬'),
+    h('span', { class: 'band-txt' }, items.map(x => cmdText(x, steps)).join('  →  ')));
 }
 
 function stepRow(ctx, s, steps, st, i, redraw, change) {
@@ -464,15 +481,17 @@ function stepRow(ctx, s, steps, st, i, redraw, change) {
     text.oninput = () => { st.text = text.value; change(); };
     body = h('div', { class: 'line' }, pic,
       h('div', { class: 'line-main' },
-        h('div', { class: 'row line-head' }, spk, emoSel, nameIn, camPicker(st, steps, change), h('span', { class: 'sid' }, st.id)),
+        h('div', { class: 'row line-head' }, spk, emoSel, nameIn, viewMode() === 'full' && camPicker(st, steps, change), h('span', { class: 'sid' }, st.id)),
         text));
   } else if (st.kind === 'choice') {
     body = choiceEditor(ctx, s, steps, st, i, redraw, change);
   } else if (st.kind === 'direction') {
-    const text = h('textarea', { rows: 2, placeholder: '연출 설명 (화면 묘사, 움직임 등)' });
+    // 지문 = 사용자가 말로 적는 연출 부탁. 클로드가 명령으로 바꾸면 staged=true (글을 고치면 다시 대기)
+    const text = h('textarea', { rows: 2, placeholder: '원하는 연출을 말로 적어 주세요. 예) 멧돼지가 갑자기 튀어나오고 화면이 흔들린다 / 여기서 일러스트를 띄워 줘 / 카메라 더 천천히' });
     text.value = st.text || '';
-    text.oninput = () => { st.text = text.value; change(); };
-    body = h('div', { class: 'dir' }, h('span', { class: 'tag' }, '연출'), text);
+    const badge = h('span', { class: `dir-badge ${st.staged ? 'done' : 'wait'}` }, st.staged ? '✓ 연출 반영됨' : '⏳ 클로드가 연출로 바꿀 예정');
+    text.oninput = () => { st.text = text.value; if (st.staged) { delete st.staged; badge.className = 'dir-badge wait'; badge.textContent = '⏳ 클로드가 연출로 바꿀 예정'; } change(); };
+    body = h('div', { class: 'dir' }, h('div', { class: 'dir-head' }, h('span', { class: 'tag' }, '지문'), badge), text);
   } else {
     const opSel = opSelect(st);
     opSel.addEventListener('change', () => { if (isShowCg(opSel.value)) st.args = { key: '', duration: 0.9 }; });
@@ -694,6 +713,91 @@ function opSelect(st) {
   return sel;
 }
 
+// ---------- 연출 띠 (사용자 12/9 "연출 부분이 너무 복잡") ----------
+// 대사 사이에 이어진 명령들을 한 줄 요약 띠로 접어 보여 줌. 누르면 그때만 고르기 칸이 열림. 자료는 그대로.
+const VIEW_KEY = 'pyle.story.view';
+const viewMode = () => { try { return localStorage.getItem(VIEW_KEY) === 'full' ? 'full' : 'simple'; } catch { return 'simple'; } };
+const secs = v => v === undefined ? '' : v <= 0.05 ? '바로' : `${v}초`;
+const DIR_KO = { down: '아래', up: '위', left: '왼쪽', right: '오른쪽' };
+function whoName(id, steps) {
+  if (!id) return '누군가';
+  if (id === 'player' || id === 'pyle') return '파일';
+  if (/^mk_/.test(id)) return '표시 자리';
+  const c = stageCast(steps).get(id);
+  const bare = id.replace(/^(ev|npc|act)_/, '');
+  const named = c || (nameOf(id) !== id && nameOf(id)) || (nameOf(bare) !== bare && nameOf(bare));
+  if (named) return named.replace(/ \(.*\)$/, '');
+  const WORDS = { boar: '멧돼지', monster: '', minion: '졸개', wolf: '늑대', guard: '경비', child: '아이', priest: '사제', merchant: '상인', soldier: '병사', old: '노인' };
+  const ko = bare.split('_').map(w => WORDS[w] ?? null);
+  return ko.every(w => w !== null) ? ko.filter(Boolean).join(' ') || bare : bare;
+}
+function placeText(v, steps) { return Array.isArray(v) ? `(${v.join(', ')}) 자리` : typeof v === 'string' ? `${whoName(v, steps)} 쪽` : ''; }
+function cmdText(st, steps) {
+  const a = st.args || {};
+  const W = id => whoName(id, steps);
+  switch (st.op) {
+    case 'fade_out': return `⬛ 화면이 어두워짐${a.duration !== undefined ? ` (${secs(a.duration)})` : ''}`;
+    case 'fade_in': return `🔆 화면이 밝아짐${a.duration !== undefined ? ` (${secs(a.duration)})` : ''}`;
+    case 'whiteout': return '⬜ 화면이 하얘짐';
+    case 'flash': return '⚡ 번쩍';
+    case 'shake': return '〰 화면 흔들림';
+    case 'tint': return '🎨 화면 색 바꿈';
+    case 'fog': return a.strength ? '🌫 안개 낌' : '🌫 안개 걷힘';
+    case 'show_cg': case 'show_illustration': return '🖼 일러스트 띄움';
+    case 'hide_cg': case 'hide_illustration': return '🖼 일러스트 닫음';
+    case 'caption': return `💬 「${a.text || ''}」 알림`;
+    case 'chapter_title': return `📖 ${a.chapter ?? ''}장 제목 화면`;
+    case 'camera_pan': return `📷 ${typeof a.target === 'string' ? W(a.target) : '자리'} 쪽으로${a.duration !== undefined ? ` ${secs(a.duration)}` : ''}${a.follow ? ' (따라감)' : ''}`;
+    case 'actor_show': return `👤 ${a.npc || a.monster ? W(a.npc || a.monster) : W(a.id)} 등장${a.at ? ' ' + placeText(a.at, steps) : ''}`;
+    case 'actor_move': return `🚶 ${W(a.id)} ${placeText(a.to, steps) ? placeText(a.to, steps) + '으로 ' : ''}${a.speed >= 4 ? '뜀' : a.speed >= 3 ? '서둘러 감' : a.speed && a.speed <= 1.8 ? '천천히 감' : '걸어감'}`;
+    case 'actor_face': return `↪ ${W(a.id)} ${a.to ? W(a.to) + ' 쪽' : DIR_KO[a.dir] || ''} 봄`;
+    case 'actor_emote': return `${a.icon || '!'} ${W(a.id)}`;
+    case 'actor_pose': return `🧍 ${W(a.id)} 자세${a.pose ? ' ' + a.pose : ' 원래대로'}`;
+    case 'actor_hide': return `👋 ${W(a.id)} 사라짐`;
+    case 'actor_glow': return `✨ ${W(a.id)} 빛남`;
+    case 'party_at': return '👥 일행 자리 잡음';
+    case 'wait': return `⏸ ${secs(a.duration) || '잠깐'} 쉼`;
+    case 'go_map': return `🗺 ${a.map || '맵'} 으로${a.label ? ` · ${a.label}` : ''}`;
+    case 'start_battle': return `⚔ 전투 시작 ${a.key || ''}`;
+    case 'set_flag': return `🚩 ${a.key || '플래그'} ${a.value === false ? '끔' : '켬'}`;
+    case 'give_item': return `🎁 ${a.key || '아이템'} 받음`;
+    case 'remove_item': return `📦 ${a.key || '아이템'} 건넴`;
+    case 'give_money': return `💰 ${a.amount ?? ''} 받음`;
+    case 'add_party': return `🤝 ${W(a.key)} 합류`;
+    case 'open_shop': return '🏪 상점 열림';
+    case 'play_se': return '🔊 효과음';
+    case 'play_bgm': return '🎵 음악';
+    case 'ask_save': return '💾 저장 물어봄';
+    default: return OP_NAMES[st.op] || st.op;
+  }
+}
+// 자주 쓰는 연출 묶음 — 한 번에 여러 명령을 넣음
+const PRESETS = [
+  ['장면 시작 (밝아짐)', () => [{ op: 'fade_in', args: { duration: 0.8 } }]],
+  ['장면 끝 (어두워짐)', () => [{ op: 'fade_out', args: { duration: 0.8 } }]],
+  ['놀람 (! + 흔들림)', () => [{ op: 'actor_emote', args: { id: 'player', icon: '!' } }, { op: 'shake', args: { duration: 0.3 } }]],
+  ['이 사람 비추기', () => [{ op: 'camera_pan', args: { target: 'player', duration: 0.8 } }]],
+  ['잠깐 쉬기', () => [{ op: 'wait', args: { duration: 0.5 } }]],
+  ['인물 등장', () => [{ op: 'actor_show', args: { id: '', at: [0, 0], face: 'down', fade: 0.3 } }]],
+  ['인물 걸어가기', () => [{ op: 'actor_move', args: { id: 'player', to: [0, 0], speed: 2.4 } }]],
+  ['인물 퇴장', () => [{ op: 'actor_hide', args: { id: '', fade: 0.3 } }]],
+  ['일러스트 띄우기', () => [{ op: 'show_cg', args: { key: '', duration: 0.9 } }]],
+  ['일러스트 닫기', () => [{ op: 'hide_cg', args: { duration: 0.6 } }]],
+  ['다른 맵으로 (어둡게 옮김)', () => [{ op: 'fade_out', args: { duration: 0.8 } }, { op: 'go_map', args: { map: '', start: '', keepDark: true } }, { op: 'fade_in', args: { duration: 0.8 } }]],
+  ['빈 명령 (직접 고르기)', () => [{ op: 'wait', args: { duration: 0.5 } }]],
+];
+function presetMenu(onPick, label = '+ 🎬 연출 넣기') {
+  const sel = h('select', { class: 'preset-sel', title: '자주 쓰는 연출을 한 번에 넣어요' }, h('option', { value: '' }, label), ...PRESETS.map(([n], i) => h('option', { value: String(i) }, n)));
+  sel.onchange = () => { if (sel.value === '') return; const made = PRESETS[Number(sel.value)][1]().map(x => ({ id: uid('C'), kind: 'cmd', ...x })); sel.value = ''; onPick(made); };
+  return sel;
+}
+function viewSwitch(redraw) {
+  const full = viewMode() === 'full';
+  return h('label', { class: 'view-switch', title: '평소엔 끄고 쓰세요. 켜면 연출 명령을 직접 고를 수 있어요.' },
+    h('input', { type: 'checkbox', checked: full, onchange: e => { try { localStorage.setItem(VIEW_KEY, e.target.checked ? 'full' : 'simple'); } catch {} redraw(); } }),
+    ' 연출 명령 직접 고치기');
+}
+
 function newLine(speaker = firstSpeaker()) { return { id: uid('L'), kind: 'line', speaker, emotion: 'normal', text: '' }; }
 
 // ---------- 대사 선택지 (kind "choice") ----------
@@ -814,14 +918,12 @@ async function groupIntoChoice(steps, redraw, change) {
 
 function addButtons(steps, redraw, change) {
   const add = st => { steps.push(st); change(); redraw(); };
+  const full = viewMode() === 'full';
   return h('div', { class: 'row', style: { marginTop: '10px' } },
     h('button', { class: 'btn small', onclick: () => add(newLine(steps.filter(x => x.kind === 'line').at(-2)?.speaker || firstSpeaker())) }, '+ 대사'),
     h('button', { class: 'btn small', title: '플레이어가 대답을 고르는 칸. 보기마다 따라오는 대사를 따로 적어요.', onclick: () => add(newChoice()) }, '+ 💬 선택지'),
-    h('button', { class: 'btn small', onclick: () => add({ id: uid('D'), kind: 'direction', text: '' }) }, '+ 연출'),
-    h('button', { class: 'btn small', onclick: () => add({ id: uid('C'), kind: 'cmd', op: 'set_flag', args: {} }) }, '+ 명령'),
-    h('button', { class: 'btn small', title: '이벤트 일러스트를 띄워요. 추가한 뒤 어떤 그림인지 고르세요.', onclick: () => add({ id: uid('C'), kind: 'cmd', op: 'show_cg', args: { key: '', duration: 0.9 } }) }, '+ 🖼 일러스트'),
-    h('button', { class: 'btn small', title: '띄워 둔 일러스트를 닫아요.', onclick: () => add({ id: uid('C'), kind: 'cmd', op: 'hide_cg', args: { duration: 0.9 } }) }, '+ 일러스트 닫기'),
-    h('button', { class: 'btn small', title: '카메라로 누군가를 비춰요. 추가한 뒤 누구를 비출지 고르세요.', onclick: () => add({ id: uid('C'), kind: 'cmd', op: 'camera_pan', args: { target: 'player', duration: 0.8 } }) }, '+ 📷 카메라'));
+    h('button', { class: 'btn small', title: '원하는 연출을 말로 적어 두면 클로드가 카메라·암전·움직임 명령으로 바꿔요.', onclick: () => add({ id: uid('D'), kind: 'direction', text: '' }) }, '+ 🎬 지문 (연출 부탁)'),
+    full && presetMenu(made => { steps.push(...made); change(); redraw(); }, '+ 명령 넣기'));
 }
 
 const CLIP = 'pyle.story.clipboard';
