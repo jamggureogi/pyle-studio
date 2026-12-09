@@ -169,7 +169,7 @@ function flowTree(ctx, sel) {
     const order = [], by = new Map();
     for (const id of ids) {
       const sc = S.story.scenes[id] || {};
-      const label = (sc.location || '').trim() || '마을 사람들 (장소 없음)';
+      const label = (sc.location || '').trim() || '장소 적지 않은 대화';
       if (!by.has(label)) { by.set(label, []); order.push(label); }
       by.get(label).push(id);
     }
@@ -220,7 +220,32 @@ function flowTree(ctx, sel) {
         onDrop: (t, before) => { moveFlow({ kind: 'flow', fi: i }, t.dataset, before); S.flowDirty = true; rerender(ctx, sel); },
       });
       return box;
-    }));
+    }), loose());
+  };
+  // 흐름(장면 순서)에 안 든 장면 — 예전엔 목록에 아예 안 보였음 (사용자 12/9 대사 전체 다듬기). 자료는 그대로, 보여 주기만 장소별로.
+  const loose = () => {
+    const inFlow = new Set();
+    for (const f of S.story.flow) { if (f.kind === 'scene') inFlow.add(f.id); else f.members.forEach(m => inFlow.add(m)); }
+    const term = q.value.trim();
+    const ids = Object.keys(S.story.scenes).filter(id => !inFlow.has(id) && (!term || (S.story.scenes[id].title || '').includes(term) || flatSteps(S.story.scenes[id].steps).some(st => (st.text || '').includes(term) || (st.name || '').includes(term))));
+    if (!ids.length) return null;
+    const fake = { id: '__loose', members: ids };
+    const hasSel = ids.includes(sel);
+    const open = !!term || (S.groupOpen.has('__loose') ? S.groupOpen.get('__loose') : hasSel);
+    const isOpen = (key, hs) => S.groupOpen.has(key) ? S.groupOpen.get(key) : hs;
+    const toggle = (key, hs) => { S.groupOpen.set(key, !isOpen(key, hs)); draw(); };
+    const groups = fake.members.length <= 12 ? [[null, ids]] : subGroups(fake, ids);
+    return h('div', { class: 'flow-item group loose' },
+      h('div', { class: 'group-head', onclick: () => toggle('__loose', hasSel) },
+        h('span', {}, open ? '▾' : '▸'), h('span', { class: 'name' }, '순서에 안 든 NPC 대화 (다시 말 걸기·숨은 대화 등)'), h('span', { class: 'badge' }, ids.length)),
+      open && h('div', {}, groups.map(([label, gids]) => {
+        const rows = gids.map(id => sceneLink(id, true));
+        if (label === null) return rows;
+        const key = '__loose|' + label, hs = gids.includes(sel), so = !!term || isOpen(key, hs);
+        return h('div', { class: 'sub-group' },
+          h('div', { class: 'sub-group-head', onclick: () => toggle(key, hs) }, h('span', {}, so ? '▾' : '▸'), h('span', { class: 'name' }, label), h('span', { class: 'badge' }, gids.length)),
+          so && h('div', {}, rows));
+      })));
   };
   q.addEventListener('input', draw);
   draw();
@@ -243,7 +268,7 @@ function flowTree(ctx, sel) {
     notice,
     h('div', { class: 'row', style: { marginBottom: '8px', fontSize: '12px' } }, STATUSES.map(s => h('span', { class: `badge ${statusClass[s]}` }, `${s} ${counts[s] || 0}`))),
     h('div', { class: 'row', style: { gap: '6px', margin: '6px 0', fontSize: '12px' } },
-      h('button', { class: 'btn small', onclick: () => { S.story.flow.forEach(f => { if (f.kind === 'group') { S.groupOpen.set(f.id, false); for (const k of S.groupOpen.keys()) if (k.startsWith(f.id + '|')) S.groupOpen.set(k, false); } }); draw(); } }, '▸ 묶음 모두 접기'),
+      h('button', { class: 'btn small', onclick: () => { for (const k of [...S.groupOpen.keys()]) S.groupOpen.set(k, false); S.story.flow.forEach(f => { if (f.kind === 'group') S.groupOpen.set(f.id, false); }); S.groupOpen.set('__loose', false); draw(); } }, '▸ 묶음 모두 접기'),
       h('button', { class: 'btn small', onclick: () => { S.story.flow.forEach(f => { if (f.kind === 'group') S.groupOpen.set(f.id, true); }); draw(); } }, '▾ 모두 펼치기')),
     q, list,
     h('div', { class: 'row', style: { marginTop: '10px' } },
