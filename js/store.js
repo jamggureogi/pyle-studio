@@ -81,6 +81,8 @@ export class GitHubStore extends BaseStore {
         ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
       },
     });
+    // 토큰 기한이 지나면 모든 요청이 401 — 숫자 대신 할 일을 알려 준다 (사용자 12/11).
+    if (res.status === 401) throw new Error('GitHub 열쇠(토큰)의 기한이 지났거나 올바르지 않아요. 왼쪽 아래 [로그아웃]을 누르고 새 토큰으로 다시 들어와 주세요.');
     return res;
   }
 
