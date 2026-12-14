@@ -127,6 +127,8 @@ function buildShell() {
     navLinks[r.id] = a;
     return a;
   }));
+  // 휴대폰에서는 아래 메뉴만 보이고 옆 칸의 [로그아웃]이 숨겨져, 토큰을 바꿔 다시 들어올 수 없었음 (사용자 12/14) → 메뉴 끝에 휴대폰 전용 로그아웃
+  nav.append(h('a', { href: '#', class: 'm-only', onclick: e => { e.preventDefault(); if (confirm('로그아웃할까요? 새 토큰으로 다시 들어올 수 있어요.')) ctx.logout(); } }, h('span', { class: 'ico' }, '🚪'), h('span', {}, '로그아웃')));
   shellMain = h('main', { class: 'main' });
   app.replaceChildren(h('div', { class: 'shell' },
     h('aside', { class: 'side' },
