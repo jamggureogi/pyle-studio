@@ -3,8 +3,9 @@
 //  - 결정 = 보기 중에서 고르기 (+ 의견)                          → data/decisions.json 에 저장
 // 저장 위치·형식은 예전 그대로라서 Claude 쪽 도구는 바뀌지 않아요. 2주 지난 끝난 항목은 data/_archive/ 로 옮겨 이 화면에 안 나와요.
 import { h, paged } from '../ui.js';
-import { card as decisionCard } from './decide.js';
-import { card as reviewCard } from './review.js';
+import { card as decisionCard } from './decide.js?v=20261223a';
+import { card as reviewCard } from './review.js?v=20261223a';
+import * as outbox from '../outbox.js';
 
 const KINDS = { all: '전체', check: '확인', decide: '결정' };
 const TABS = { open: '처리할 것', sent: '보냄 · 반영 대기', done: '끝난 것' };
@@ -15,18 +16,23 @@ const GROUP = {
 };
 const tt = x => { const n = Date.parse(x.createdAt || ''); return isNaN(n) ? 0 : n; };
 
+let last = null;      // 마지막으로 불러온 자료 — 답을 낸 직후에는 다시 받지 않고 이것으로 그림
+
 export async function render(ctx, rest) {
   const tab = TABS[rest[0]] ? rest[0] : 'open';
   const kind = KINDS[rest[1]] ? rest[1] : 'all';
-  const [dec, rev] = await Promise.all([
+  const [dec, rev] = last = (outbox.takeReuse() && last) || await Promise.all([
     ctx.store.getJSON('data/decisions.json', { decisions: [] }),
     ctx.store.getJSON('data/review.json', { items: [] }),
   ]);
+  outbox.overlay('data/decisions.json', dec.data);
+  outbox.overlay('data/review.json', rev.data);
   const all = [
     ...(dec.data.decisions || []).map(x => ({ x, kind: 'decide', t: tt(x) })),
     ...(rev.data.items || []).map(x => ({ x, kind: 'check', t: tt(x) })),
   ].sort((a, b) => b.t - a.t);
   const count = (tb, k) => all.filter(e => GROUP[tb](e.x) && (k === 'all' || e.kind === k)).length;
+  ctx.setBadge('report', count('open', 'all'));
   const shown = all.filter(e => GROUP[tab](e.x) && (kind === 'all' || e.kind === kind));
   const href = (tb, k) => `#/report/${tb}/${k}`;
   const list = h('div', { class: 'review-list' });

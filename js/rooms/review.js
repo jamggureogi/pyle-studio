@@ -1,6 +1,7 @@
 // Review room: images Claude wants the user to look at, with feedback per image.
 import { h, toast, fmtDate, fill, paged, confirmBox } from '../ui.js';
 import { openAnnotator, uploadMarks, marksRow } from '../annotate.js';
+import * as outbox from '../outbox.js';
 
 // 최근 것이 맨 앞 (사용자 11/25). 브라우저에 옛 ui.js 가 남아 있어도 열리도록 이 파일 안에 둠.
 function newestFirst(items, keys = ['createdAt']) {
@@ -92,18 +93,17 @@ export function card(ctx, it, tab) {
     comment.value = typed ?? (prevFb ? '' : (fb.comment ?? ''));
     comment.addEventListener('input', () => { typed = comment.value; });
     const vbtn = (v, label) => h('button', { class: `btn ${verdict === v ? 'primary' : ''}`, disabled: !editing, onclick: () => { verdict = v; draw(); } }, label);
-    const submit = async () => {
+    const submit = async e => {
+      const btn = e.currentTarget;
       if (!verdict && !comment.value.trim()) return toast('좋아요/고쳐 주세요를 고르거나 의견을 적어 주세요.', true);
       const feedback = { verdict, comment: comment.value.trim(), at: new Date().toISOString() };
       try {
-        if (marks.length) { toast('표시한 그림을 올리는 중…'); feedback.images = await uploadMarks(ctx.store, marks, it.id); marks.length = 0; }
-        await ctx.store.updateJSON(FILE, d => { const x = d.items.find(y => y.id === it.id); if (x) { if (x.feedback && x.feedback.at && x.feedback.at !== feedback.at) (x.feedbackHistory ||= []).push(x.feedback); x.feedback = feedback; x.status = '피드백'; } return d; }, `확인 피드백: ${it.id} ${it.title}`, { items: [] });
+        if (marks.length) { btn.disabled = true; toast('표시한 그림을 올리는 중…'); feedback.images = await uploadMarks(ctx.store, marks, it.id); marks.length = 0; }
+        outbox.send('feedback', it.id, feedback, `확인 피드백: ${it.id} ${it.title}`);   // 저장은 뒤에서
         Object.assign(it, { feedback, status: '피드백' }); Object.assign(fb, feedback); typed = null;
-        toast('피드백을 보냈어요.');
-        ctx.refreshBadges();
         if (tab === 'open') { el.classList.add('leaving'); setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')), 450); return; }
         editing = false; draw();
-      } catch (e) { toast(`보내지 못했어요 (${e.message}). 적은 의견은 그대로 있어요 — 다시 눌러 주세요.`, true); }
+      } catch (e) { btn.disabled = false; toast(`보내지 못했어요 (${e.message}). 적은 의견은 그대로 있어요 — 다시 눌러 주세요.`, true); }
     };
     // 지우기 (사용자 req_mwlja6277bcb): 이미 지나간 안건이거나 다른 곳에서 의견을 냈다는 뜻 → '지난 내용'으로 옮기고 팀들은 더 손대지 않음
     const dismiss = async () => {

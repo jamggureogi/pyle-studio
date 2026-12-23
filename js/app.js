@@ -1,9 +1,10 @@
 import { GitHubStore, LocalStore } from './store.js';
 import { h, toast, errorBox, loading } from './ui.js';
+import * as outbox from './outbox.js';
 export const ROOMS = [
   // 주 메뉴 (사이드바에 늘 보이는 룸)
   { id: 'requests', name: '요청함', ico: '📮', load: () => import('./rooms/requests.js') },
-  { id: 'report', name: '보고', ico: '🗳', load: () => import('./rooms/report.js') },
+  { id: 'report', name: '보고', ico: '🗳', load: () => import('./rooms/report.js?v=20261223a') },
   { id: 'story', name: '스토리', ico: '🎬', load: () => import('./rooms/story.js') },
   // 자료실 (#/library 에서만 열림 — 처음 열 때 이 룸들의 자료는 불러오지 않음)
   { id: 'home', name: '홈', ico: '🏠', lib: true, desc: '요청·결정 현황과 최근 변경', load: () => import('./rooms/home.js') },
@@ -37,6 +38,7 @@ const ctx = {
   get store() { return store; },
   go: hash => { location.hash = hash; },
   refreshBadges: () => updateBadges(),
+  setBadge: (id, n) => { const b = navLinks[id]?.querySelector('.badge'); if (b) { b.textContent = n; b.style.display = n ? '' : 'none'; } },
   logout() {
     localStorage.removeItem('pyle.token');
     store = null;
@@ -164,6 +166,8 @@ async function updateBadges() {
     const safe = (path, fb) => store.getJSON(path, fb).catch(() => ({ data: fb }));
     // 코덱스 작업(7MB)·그림 보관함은 여기서 읽지 않음 — 주 메뉴에는 요청함·보고·스토리만 있어서 필요 없음
     const [{ data }, dec, rev] = await Promise.all([safe('data/requests.json', { requests: [] }), safe('data/decisions.json', { decisions: [] }), safe('data/review.json', { items: [] })]);
+    outbox.overlay('data/decisions.json', dec.data);
+    outbox.overlay('data/review.json', rev.data);
     const special = {
       report: (dec.data.decisions || []).filter(d => d.status === '대기').length + (rev.data.items || []).filter(x => x.status === '확인 대기').length,
     };
@@ -184,7 +188,7 @@ async function updateBadges() {
 let renderToken = 0;
 async function render() {
   if (!store) { app.replaceChildren(setupPage()); return; }
-  if (!shellMain || !document.body.contains(shellMain)) { buildShell(); updateBadges(); }
+  if (!shellMain || !document.body.contains(shellMain)) { buildShell(); updateBadges(); outbox.flush(); }
   const { room, rest } = parseHash();
   const def = room === 'library' ? { id: 'library', name: '자료실', load: () => import('./rooms/library.js') } : ROOMS.find(r => r.id === room) || ROOMS[0];
   const navId = def.lib ? 'library' : def.id;
@@ -206,4 +210,5 @@ async function render() {
 }
 
 window.addEventListener('hashchange', render);
+outbox.start(ctx);
 render();

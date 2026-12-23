@@ -3,6 +3,7 @@ import { h, toast, fmtDate, fill, paged } from '../ui.js';
 import { renderMarkdown } from '../md.js';
 import { imageStrip, thumb, viewImage } from '../assets.js';
 import { openAnnotator, uploadMarks, marksRow } from '../annotate.js';
+import * as outbox from '../outbox.js';
 
 // 최근 것이 맨 앞 (사용자 11/25). 브라우저에 옛 ui.js 가 남아 있어도 열리도록 이 파일 안에 둠.
 function newestFirst(items, keys = ['createdAt']) {
@@ -94,7 +95,8 @@ export function card(ctx, d, tab) {
     const comment = h('textarea', { rows: 3, placeholder: '내 의견 (선택) — 보기에 원하는 게 없거나, 덧붙이고 싶은 말을 적어 주세요', disabled: !editing });
     comment.value = typed ?? prev.comment ?? '';          // 보기를 눌러 다시 그려도 쓰던 의견이 지워지지 않게 (사용자 11/16)
     comment.addEventListener('input', () => { typed = comment.value; });
-    const submit = async () => {
+    const submit = async e => {
+      const btn = e.currentTarget;
       if (!chosen.size && !comment.value.trim()) return toast('보기를 고르거나 의견을 적어 주세요.', true);
       try {
         const now = new Date().toISOString();
@@ -104,23 +106,17 @@ export function card(ctx, d, tab) {
           for (const o of d.options) if (chosen.has(o.key) && typeof o.text === 'string' && edits[o.key] != null && edits[o.key] !== o.text) texts[o.key] = edits[o.key];
           if (Object.keys(texts).length) answer.texts = texts;
         }
-        if (marks.length) { toast('표시한 그림을 올리는 중…'); answer.images = await uploadMarks(ctx.store, marks, d.id); marks.length = 0; }
+        if (marks.length) { btn.disabled = true; toast('표시한 그림을 올리는 중…'); answer.images = await uploadMarks(ctx.store, marks, d.id); marks.length = 0; }
         else if (Array.isArray(prev.images) && prev.images.length) answer.images = prev.images;
-        await ctx.store.updateJSON(FILE, data => {
-          const x = data.decisions.find(y => y.id === d.id);
-          if (x) { x.answer = answer; x.status = '답변됨'; }
-          return data;
-        }, `결정 제출: ${d.id} ${d.title}`, { decisions: [] });
+        outbox.send('answer', d.id, answer, `결정 제출: ${d.id} ${d.title}`);   // 저장은 뒤에서
         Object.assign(d, { answer, status: '답변됨' });
         Object.assign(prev, answer);
         typed = null;
         editing = false;
-        toast('제출했어요. "제출됨" 탭으로 옮겼어요.');
-        ctx.refreshBadges();
         if (tab === 'open') { el.classList.add('leaving'); setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')), 450); return; }
         el.className = 'card decision 답변됨';
         draw();
-      } catch (e) { toast(`제출하지 못했어요 (${e.message}). 고른 보기와 의견은 그대로 있어요 — 다시 눌러 주세요.`, true); }
+      } catch (e) { btn.disabled = false; toast(`제출하지 못했어요 (${e.message}). 고른 보기와 의견은 그대로 있어요 — 다시 눌러 주세요.`, true); }
     };
     fill(el,
       h('div', { class: 'row' },
