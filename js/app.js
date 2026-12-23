@@ -2,26 +2,16 @@ import { GitHubStore, LocalStore } from './store.js';
 import { h, toast, errorBox, loading } from './ui.js';
 import * as outbox from './outbox.js';
 export const ROOMS = [
-  // 주 메뉴 (사이드바에 늘 보이는 룸)
-  { id: 'requests', name: '요청함', ico: '📮', load: () => import('./rooms/requests.js') },
-  { id: 'report', name: '보고', ico: '🗳', load: () => import('./rooms/report.js?v=20261223a') },
-  { id: 'story', name: '스토리', ico: '🎬', load: () => import('./rooms/story.js') },
-  // 자료실 (#/library 에서만 열림 — 처음 열 때 이 룸들의 자료는 불러오지 않음)
-  { id: 'home', name: '홈', ico: '🏠', lib: true, desc: '요청·결정 현황과 최근 변경', load: () => import('./rooms/home.js') },
-  { id: 'scenario', name: '시나리오', ico: '📜', lib: true, desc: '줄거리·장 구성', load: () => import('./rooms/scenario.js') },
-  { id: 'system', name: '시스템', ico: '⚔️', lib: true, desc: '전투·성장 수치', load: () => import('./rooms/system.js') },
-  { id: 'character', name: '캐릭터', ico: '🧑', lib: true, desc: '인물 설정·초상화', load: () => import('./rooms/character.js') },
-  { id: 'art', name: '그림', ico: '🗂', lib: true, desc: '그림 보관함(등록·검수·수정 요청)', load: () => import('./rooms/art.js') },
-  { id: 'writer', name: '작가 제안', ico: '✍️', lib: true, desc: '스토리 작가가 올린 제안', load: () => import('./rooms/writer.js') },
-  { id: 'map', name: '맵', ico: '🗺️', lib: true, desc: '맵 편집·3D 배치', load: () => import('./rooms/map.js') },
-  { id: 'ui', name: 'UI', ico: '🎨', lib: true, desc: '화면·메뉴 구성', load: () => import('./rooms/ui.js') },
-  { id: 'codex', name: '코덱스', ico: '🤝', lib: true, desc: 'Codex 작업 지시서 (Codex 전용)', load: () => import('./rooms/codex.js') },
+  { id: 'report', name: '보고', ico: '🗳', load: () => import('./rooms/report.js?v=20261223b') },
+  { id: 'codex', name: '코덱스', ico: '🤝', load: () => import('./rooms/codex.js?v=20261223b') },
 ];
 // 예전 주소(#/decide, #/review)는 보고 룸으로
 const ALIAS = { decide: 'report', review: 'report' };
 export const roomName = id => id === 'general' ? '일반' : id === 'library' ? '자료실' : ROOMS.find(r => r.id === (ALIAS[id] || id))?.name || id;
 
-const DEFAULT_REPO = 'jamggureogi/pyle_claude';
+const DEFAULT_REPO = 'jamggureogi/pyle-game';
+// 예전 저장소를 기억하고 있으면 새 저장소로 바꾼다
+if (localStorage.getItem('pyle.repo') === 'jamggureogi/pyle_claude') { localStorage.setItem('pyle.repo', DEFAULT_REPO); localStorage.removeItem('pyle.outbox'); }
 const app = document.getElementById('app');
 const params = new URLSearchParams(location.search);
 
@@ -109,7 +99,7 @@ function setupPage() {
       h('ol', {},
         h('li', {}, h('a', { href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank' }, 'GitHub 토큰 만들기 페이지'), '를 여세요.'),
         h('li', {}, 'Token name: ', h('b', {}, '신광전승 편집실'), ' / Expiration: 원하는 기간'),
-        h('li', {}, 'Repository access: ', h('b', {}, 'Only select repositories'), ' → ', h('b', {}, 'pyle_claude'), ' 선택'),
+        h('li', {}, 'Repository access: ', h('b', {}, 'Only select repositories'), ' → ', h('b', {}, 'pyle-game'), ' 선택'),
         h('li', {}, 'Permissions에서 ', h('b', {}, '+ Add permissions'), ' → ', h('b', {}, 'Contents'), ' 체크 → 권한을 ', h('b', {}, 'Read and write'), '로 변경 (Metadata는 자동으로 추가돼요)'),
         h('li', {}, '맨 아래 ', h('b', {}, 'Generate token'), ' → 나온 열쇠를 위 칸에 붙여넣기')),
       h('p', { class: 'muted' }, '⚠️ 열쇠는 채팅이나 다른 곳에 붙여넣지 마세요. 잃어버렸으면 같은 페이지에서 새로 만들면 돼요.')));
@@ -117,14 +107,14 @@ function setupPage() {
 
 function parseHash() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-  const room = parts[0] || 'requests';
+  const room = parts[0] || 'report';
   return { room: ALIAS[room] || room, rest: parts.slice(1) };
 }
 
 let shellMain, navLinks = {};
 function buildShell() {
   navLinks = {};
-  const nav = h('nav', {}, [...ROOMS.filter(r => !r.lib), { id: 'library', name: '자료실', ico: '🗃' }].map(r => {
+  const nav = h('nav', {}, ROOMS.map(r => {
     const a = h('a', { href: `#/${r.id}` }, h('span', { class: 'ico' }, r.ico), h('span', {}, r.name), h('span', { class: 'badge warn', style: { display: 'none' } }));
     navLinks[r.id] = a;
     return a;
@@ -175,7 +165,7 @@ async function updateBadges() {
     badgeInfo = { waiting };
     const drafts = (data.requests || []).filter(r => r.status === '임시저장').length;   // 감독 초안은 요청함에만 표시
     const count = room => waiting.filter(r => room === 'requests' || r.room === room).length + (room === 'requests' ? drafts : 0);
-    for (const r of [...ROOMS, { id: 'library' }]) {
+    for (const r of ROOMS) {
       const b = navLinks[r.id]?.querySelector('.badge');
       if (!b) continue;
       const n = r.id === 'library' ? 0 : r.id in special ? special[r.id] : count(r.id);
@@ -185,13 +175,21 @@ async function updateBadges() {
   } catch { /* badges are optional */ }
 }
 
+// 토큰에 이 저장소 권한이 없으면 빈 화면만 보이므로, 무엇을 해야 하는지 알려 준다
+async function checkAccess() {
+  try { await store.check(); } catch (e) {
+    shellMain?.before(h('div', { class: 'card', style: { margin: '12px' } }, h('b', {}, `${store.label} 저장소에 연결하지 못했어요. `), e.message, ' ',
+      h('a', { href: 'https://github.com/settings/personal-access-tokens', target: '_blank', rel: 'noopener' }, 'GitHub 토큰 설정 열기')));
+  }
+}
+
 let renderToken = 0;
 async function render() {
   if (!store) { app.replaceChildren(setupPage()); return; }
-  if (!shellMain || !document.body.contains(shellMain)) { buildShell(); updateBadges(); outbox.flush(); }
+  if (!shellMain || !document.body.contains(shellMain)) { buildShell(); updateBadges(); outbox.flush(); checkAccess(); }
   const { room, rest } = parseHash();
-  const def = room === 'library' ? { id: 'library', name: '자료실', load: () => import('./rooms/library.js') } : ROOMS.find(r => r.id === room) || ROOMS[0];
-  const navId = def.lib ? 'library' : def.id;
+  const def = ROOMS.find(r => r.id === room) || ROOMS[0];
+  const navId = def.id;
   for (const [id, a] of Object.entries(navLinks)) a.classList.toggle('on', id === navId);
   const my = ++renderToken;
   shellMain.replaceChildren(h('div', { class: 'page' }, loading()));

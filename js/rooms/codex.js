@@ -12,7 +12,7 @@ const FILE = 'data/codex_tasks.json';
 const STATUS = { 대기: 'warn', 작업중: 'info', 질문: 'danger', 완료: 'ok', 확인됨: '', '다시 요청': 'danger', 보류: '', 대체됨: '' };
 const WORKERS = ['코덱스1', '코덱스2'];
 const workerOf = t => t.worker || '코덱스1';
-const askFor = w => `너는 ${w}야. 편집실 업데이트 확인하고 data/codex_tasks.json에서 worker가 "${w}"인 "대기"·"다시 요청" 작업을 AGENTS.md 규칙대로 처리해 줘 (맨 위 "📢 Codex 필독"과 codex_submit.py list 맨 위 역할 안내가 우선). 시작·제출은 tools/codex_submit.py --worker ${w} 로.`;
+const askFor = w => `너는 ${w}야. AGENTS.md를 읽고, 네 이름으로 온 작업을 처리해 줘.`;
 
 async function copy(text, what = '복사했어요.') {
   try { await navigator.clipboard.writeText(text); toast(what); } catch { toast('복사하지 못했어요. 직접 선택해서 복사해 주세요.', true); }
@@ -44,7 +44,7 @@ export async function render(ctx, rest) {
         h('span', { class: 'badge info' }, `${w} · 남은 일 ${openOf(w).length}`),
         h('code', { class: 'ask', style: { flex: 1 } }, askFor(w)),
         h('button', { class: 'btn small', onclick: () => copy(askFor(w), `${w}에게 말할 문장을 복사했어요.`) }, '복사'))),
-      h('p', { class: 'muted', style: { fontSize: '13px', margin: '8px 0 0' } }, '결과 그림은 저장소의 ', h('code', {}, 'assets/_inbox/codex/<작업번호>/'), ' 에 들어가고, 그림 보관함에 "후보"로 등록돼요.')),
+      h('p', { class: 'muted', style: { fontSize: '13px', margin: '8px 0 0' } }, '결과 그림은 저장소의 ', h('code', {}, 'assets/_inbox/codex/<작업번호>/'), '에 들어가요.')),
     h('div', { class: 'row', style: { gap: '6px', margin: '8px 0' } },
       h('span', { class: 'muted' }, '보기:'),
       ['', ...WORKERS].map(w => h('button', { class: 'btn small' + (wf === w ? ' primary' : ''), onclick: () => { localStorage.setItem('codex-worker-filter', w); window.dispatchEvent(new HashChangeEvent('hashchange')); } }, w || '모두'))),
@@ -125,8 +125,7 @@ function card(ctx, t, reg) {
       WORKERS.filter(w => w !== workerOf(t)).map(w => h('button', { class: 'btn small', onclick: () => moveTo(w) }, `⇄ ${w}에게 넘기기`))),
     t.status === '완료' && h('div', { class: 'row', style: { marginTop: '10px' } },
       h('button', { class: 'btn primary', onclick: () => setStatus('확인됨') }, '✔ 확인했어요'),
-      h('button', { class: 'btn', onclick: again }, '↺ 다시 요청'),
-      h('a', { href: '#/art', class: 'small-link' }, '🗂 그림 메뉴에서 보기 →')),
+      h('button', { class: 'btn', onclick: again }, '↺ 다시 요청')),
     t.status === '확인됨' && h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { class: 'btn small', onclick: again }, '↺ 다시 요청')));
   return el;
 }
